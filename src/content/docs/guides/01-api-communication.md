@@ -31,7 +31,7 @@ Authorization: Basic <base64(uuid:token)>
 ````
 
 These credentials are provided by the Barestho team when your partner access is activated, one set per environment (see [Environments](#environments)).  
-Any request without valid credentials will receive a `401 Unauthorized` response, with the code `AUTHENTICATION_FAILED`. An expired token gets the message `Expired token, please use another one.`: ask the Barestho team for a new one. If your partner account is disabled, the code is `PARTNER_DISABLED`.
+Any request without valid credentials will receive a `401 Unauthorized` response, with the code `AUTHENTICATION_FAILED`. An expired token gets the message `Expired token, please use another one.`: use another key, or [create a new one](/partnership-documentation/guides/03-best-practices#manage-your-api-keys). If your partner account is disabled, the code is `PARTNER_DISABLED`.
 
 After **20 failed authentications in 15 minutes** from the same IP address, every request from this address receives `429 RATE_LIMITED`, valid credentials included, until the end of the window (see `Retry-After`). Check your credentials before retrying.
 
@@ -54,7 +54,8 @@ Authorization: Basic <base64(uuid:token)>
     "uuid": "75d278f7-9000-4b71-a929-051867d74457",
     "name": "Barestho",
     "description": null,
-    "website_url": "https://pro.barestho.com/"
+    "website_url": "https://pro.barestho.com/",
+    "scopes": ["partner:api-keys:manage", "availabilities:read", "reservations:write_own"]
 }
 ```
 
@@ -120,10 +121,12 @@ Every error uses the same format:
 | 400 | `INVALID_STATUS_TRANSITION` | The current status of the reservation does not allow this `action` |
 | 400 | `CANCELLATION_DEADLINE_PASSED` | The restaurant's cancellation deadline has passed |
 | 400 | `IDEMPOTENCY_KEY_REUSED` | This `Idempotency-Key` was already used for another request |
+| 400 | `API_KEY_LIMIT_REACHED` | You already have the maximum number of API keys (5) |
+| 400 | `API_KEY_IN_USE` | Deletion of the API key that sends the request |
 | 401 | `AUTHENTICATION_FAILED` | Invalid credentials |
 | 401 | `PARTNER_DISABLED` | Your partner account is disabled |
 | 403 | `RESTAURANT_ACCESS_DENIED` | The restaurant has not granted access |
-| 403 | `SCOPE_MISSING` | Your access lacks the required scope |
+| 403 | `SCOPE_MISSING` | Your API key lacks the required scope |
 | 403 | `MODULE_DISABLED` | The restaurant has disabled the module |
 | 403 | `NOT_RESERVATION_OWNER` | The reservation belongs to another channel |
 | 403 | `API_KEY_READ_ONLY` | Write request with a read-only token |

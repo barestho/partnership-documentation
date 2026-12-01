@@ -6,7 +6,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 ## Access Scope
 
-What you can do depends on the [scopes](/partnership-documentation/guides/04-list-restaurants) granted by the restaurant:
+What you can do depends on the [scopes](/partnership-documentation/guides/04-list-restaurants#permissions-scopes) of your API key:
 
 | Scope | Read | Write (update, cancel) |
 |---|---|---|
@@ -216,7 +216,7 @@ The deadline does not apply to a restaurant's own tools (`CLIENT` partners): the
 You receive the events of:
 
 - the reservations **you created**;
-- **every** reservation of the restaurant, from all channels (phone, website, Google…), when your access holds `reservations:read_all`. Each event is sent once, even if you created the reservation.
+- **every** reservation of the restaurant, from all channels (phone, website, Google…), when your partner account holds `reservations:read_all`. Each event is sent once, even if you created the reservation.
 
 Events are sent while the restaurant grants you access. Once the restaurant revokes your access, no more event is sent for its reservations.
 

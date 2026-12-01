@@ -15,16 +15,74 @@ Your API token is transmitted in plain text with every request via the `Authoriz
 - Never expose it on the client side (browser, mobile application)
 
 <Aside type="note">
-Barestho does not store your tokens in plain text: they are hashed on our end. If lost, it is impossible to recover them. You can request a new one from the Barestho team at any time, without any service interruption.
+Barestho does not store your tokens in plain text: they are hashed on our end. If lost, it is impossible to recover them. [Generate a new token](#manage-your-api-keys) for the key, or ask the Barestho team.
 </Aside>
 
 <Aside type="tip">
-It is possible to have **multiple access tokens** simultaneously, which allows for rotation without downtime, for example.
+It is possible to have **multiple API keys** simultaneously, which allows for rotation without downtime, for example.
 </Aside>
 
 A token may have an expiry date. An expired token gets `401 AUTHENTICATION_FAILED` with the message `Expired token, please use another one.`: rotate before the expiry.
 
 Do not retry a request that failed with `401`: fix the credentials first. After 20 failed authentications in 15 minutes, every request from your IP address gets `429 RATE_LIMITED` until the end of the window, valid credentials included (see [Authentication](/partnership-documentation/guides/01-api-communication#authentication)).
+
+### Manage Your API Keys
+
+You manage your API keys yourself, with a read and write key holding the `partner:api-keys:manage` scope. Any other key gets `403` (`SCOPE_MISSING` or `API_KEY_READ_ONLY`).
+
+| Endpoint | Action |
+|---|---|
+| `GET /api/v1/partnership/api-keys/current/` | Read the key of the request. Any key may, read-only included, with no scope |
+| `GET /api/v1/partnership/api-keys/` | List your keys (`limit`, `offset`) |
+| `POST /api/v1/partnership/api-keys/` | Create a key: `name`, `scopes`, `expires_at` |
+| `GET /api/v1/partnership/api-keys/:uuid/` | Read a key |
+| `PATCH /api/v1/partnership/api-keys/:uuid/` | Change `name`, `scopes` or `expires_at` |
+| `DELETE /api/v1/partnership/api-keys/:uuid/` | Delete a key |
+| `POST /api/v1/partnership/api-keys/:uuid/token/?action=generate` | Replace the token of a key |
+
+**Give each key only the scopes it needs.** A key for a booking widget does not need `reservations:manage`. The `scopes` of a key are the ones it can use: within your partner account and within the key itself (see [Permissions](/partnership-documentation/guides/04-list-restaurants#permissions-scopes)).
+
+```http
+POST /api/v1/partnership/api-keys/ HTTP/1.1
+Host: public.api.barestho.com
+Authorization: Basic <base64(uuid:token)>
+Content-Type: application/json
+
+{
+    "name": "Booking widget",
+    "scopes": ["availabilities:read", "reservations:write_own"],
+    "expires_at": null
+}
+```
+
+**Response `201 Created`:**
+
+```json
+{
+    "uuid": "0b6f3c1e-8a52-4e8b-9f0e-2d7c5a1b4e93",
+    "name": "Booking widget",
+    "scopes": ["availabilities:read", "reservations:write_own"],
+    "expires_at": null,
+    "last_use_at": null,
+    "created_at": "2026-12-01T09:00:00Z",
+    "updated_at": "2026-12-01T09:00:00Z",
+    "token": "api_sec_..."
+}
+```
+
+The `token` is returned once, on creation and on `?action=generate`: store it right away. The new token replaces the old one at once.
+
+Rules:
+- A created key is always read and write.
+- `scopes` set to `null`, or left out, gives the new key the scopes of the key sending the request.
+- A key only grants scopes it holds itself, and only manages (update, delete, new token) the keys whose scopes it holds. Otherwise: `400 VALIDATION_ERROR`.
+- `expires_at` must be in the future. `null`: the key never expires.
+- You have at most 5 keys: `400 API_KEY_LIMIT_REACHED`.
+- A key cannot delete itself: `400 API_KEY_IN_USE`. It can replace its own token.
+
+<Aside type="tip">
+To rotate a key without downtime: create a new key, deploy its token, then delete the old key.
+</Aside>
 
 ---
 

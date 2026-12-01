@@ -24,9 +24,11 @@ info:
     - **Versioning:** The current stable version is `v1`. Breaking changes will result
     in a new version prefix.
 
-    - **Permissions:** each restaurant grants the partner a set of scopes
-    (see `PartnerRestaurant.access.scopes`). Each operation lists the scope it needs.
-    Without it, the API answers `403` with the code `SCOPE_MISSING`.
+    - **Permissions:** the partner holds a set of scopes, the same on every restaurant
+    (see `PartnerProfile.scopes`). Each API key may be limited to some of them: a request
+    only uses the scopes held by both the partner and the key (see `PartnerAPIKey.scopes`).
+    Each operation lists the scope it needs. Without it, the API answers `403` with the
+    code `SCOPE_MISSING`.
 
     - **Errors:** every error uses the `Error` schema. Code your logic on `code`, which
     is stable. `message` is for humans and may change. Every error caused by the
@@ -2113,6 +2115,256 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
 
   # ---------------------------------------------------------------------------
+  # API keys
+  # ---------------------------------------------------------------------------
+  /api/v1/partnership/api-keys/:
+    get:
+      operationId: api_keys_list
+      summary: List API keys
+      description: >
+        Returns the API keys of the partner, oldest first, paginated with `limit` and
+        `offset`. Tokens are never listed.
+
+        **Required scope:** `partner:api-keys:manage`, with a read and write API key.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      tags:
+        - API keys
+      responses:
+        '200':
+          description: A paginated list of API keys.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Pagination'
+                  - type: object
+                    properties:
+                      results:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/PartnerAPIKey'
+        '401':
+          $ref: '#/components/responses/AuthenticationFailed'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+    post:
+      operationId: api_keys_create
+      summary: Create an API key
+      description: >
+        Creates a read and write API key. The token is shown only in this answer:
+        store it right away. Give the key only the scopes it needs.
+
+        **Required scope:** `partner:api-keys:manage`, with a read and write API key.
+      tags:
+        - API keys
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerAPIKey'
+            example:
+              name: Booking widget
+              scopes:
+                - availabilities:read
+                - reservations:write_own
+              expires_at: null
+      responses:
+        '201':
+          description: The new API key, with its token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerAPIKeyWithToken'
+        '400':
+          description: >
+            `VALIDATION_ERROR`: a field is missing or malformed, or a scope is not held by
+            the key sending the request. See `details`.
+            `API_KEY_LIMIT_REACHED`: the partner already has 5 keys, the maximum.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: API_KEY_LIMIT_REACHED
+                message: You already have the maximum number of API keys. Delete a key first.
+                details: []
+                request_id: req_8f2c1e0b7a4d4c3e9b1f2a6d5c7e8f90
+                timestamp: '2026-12-01T09:00:00Z'
+        '401':
+          $ref: '#/components/responses/AuthenticationFailed'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+
+  /api/v1/partnership/api-keys/current/:
+    get:
+      operationId: api_keys_current_retrieve
+      summary: Retrieve the current API key
+      description: >
+        Returns the API key sending the request, with the scopes it can use.
+
+        **Required scope:** none. Read-only keys are accepted.
+      tags:
+        - API keys
+      responses:
+        '200':
+          description: The API key of the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerAPIKey'
+        '401':
+          $ref: '#/components/responses/AuthenticationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/v1/partnership/api-keys/{api_key_uuid}/:
+    parameters:
+      - $ref: '#/components/parameters/ApiKeyUuid'
+    get:
+      operationId: api_keys_retrieve
+      summary: Retrieve an API key
+      description: >
+        **Required scope:** `partner:api-keys:manage`, with a read and write API key.
+      tags:
+        - API keys
+      responses:
+        '200':
+          description: The API key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerAPIKey'
+        '401':
+          $ref: '#/components/responses/AuthenticationFailed'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+    patch:
+      operationId: api_keys_partial_update
+      summary: Update an API key
+      description: >
+        Changes `name`, `scopes` or `expires_at`. Only the fields sent change.
+
+        **Required scope:** `partner:api-keys:manage`, with a read and write API key. A key only manages the keys whose scopes it holds, otherwise `400 VALIDATION_ERROR`.
+      tags:
+        - API keys
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerAPIKey'
+            example:
+              scopes:
+                - availabilities:read
+      responses:
+        '200':
+          description: The updated API key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerAPIKey'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationFailed'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+
+    delete:
+      operationId: api_keys_destroy
+      summary: Delete an API key
+      description: >
+        The key stops working at once. A key cannot delete itself.
+
+        **Required scope:** `partner:api-keys:manage`, with a read and write API key. A key only manages the keys whose scopes it holds, otherwise `400 VALIDATION_ERROR`.
+      tags:
+        - API keys
+      responses:
+        '204':
+          description: The API key is deleted.
+        '400':
+          description: >
+            `API_KEY_IN_USE`: the key sends the request. Delete it with another key.
+            `VALIDATION_ERROR`: the key sending the request does not hold every scope of this key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: API_KEY_IN_USE
+                message: You cannot delete the API key you are using. Use another key to delete it.
+                details: []
+                request_id: req_8f2c1e0b7a4d4c3e9b1f2a6d5c7e8f90
+                timestamp: '2026-12-01T09:00:00Z'
+        '401':
+          $ref: '#/components/responses/AuthenticationFailed'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/v1/partnership/api-keys/{api_key_uuid}/token/:
+    post:
+      operationId: api_keys_token_create
+      summary: Regenerate an API key token
+      description: >
+        Issues a new token for the key and invalidates the previous one at once. The
+        token is shown only in this answer: store it right away. A key may replace its
+        own token.
+
+        **Required scope:** `partner:api-keys:manage`, with a read and write API key. A key only manages the keys whose scopes it holds, otherwise `400 VALIDATION_ERROR`.
+      parameters:
+        - $ref: '#/components/parameters/ApiKeyUuid'
+        - name: action
+          in: query
+          required: true
+          description: Must be `generate`.
+          schema:
+            type: string
+            enum:
+              - generate
+      tags:
+        - API keys
+      responses:
+        '200':
+          description: The new token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerAPIKeyToken'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AuthenticationFailed'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  # ---------------------------------------------------------------------------
   # Webhooks
   # ---------------------------------------------------------------------------
   /api/v1/partnership/webhooks/:
@@ -2623,8 +2875,8 @@ components:
         ```
 
         Both credentials are provided during partner onboarding. Treat them as secrets
-        and rotate your API token immediately if it is compromised (see the webhook
-        auth-token endpoints for a comparable token rotation pattern).
+        and rotate your API token immediately if it is compromised (see the API key
+        endpoints).
 
   parameters:
     IdempotencyKey:
@@ -2665,6 +2917,14 @@ components:
         type: integer
         minimum: 0
         default: 0
+    ApiKeyUuid:
+      name: api_key_uuid
+      in: path
+      required: true
+      description: The `uuid` of the API key.
+      schema:
+        type: string
+        format: uuid
     WebhookUuid:
       name: webhook_uuid
       in: path
@@ -2737,7 +2997,7 @@ components:
     Forbidden:
       description: >
         `RESTAURANT_ACCESS_DENIED`: the restaurant has not granted access.
-        `SCOPE_MISSING`: the access lacks the required scope (accepted scopes in `details`).
+        `SCOPE_MISSING`: the API key lacks the required scope (accepted scopes in `details`).
         `MODULE_DISABLED`: the restaurant has disabled the module (module in `details`).
         `NOT_RESERVATION_OWNER`: the reservation belongs to another channel.
         `API_KEY_READ_ONLY`: write operation with a read-only API key.
@@ -2840,6 +3100,8 @@ components:
             - SLOT_UNAVAILABLE
             - DUPLICATE_WEBHOOK_URL
             - WEBHOOK_LIMIT_REACHED
+            - API_KEY_LIMIT_REACHED
+            - API_KEY_IN_USE
             - WEBHOOK_DISABLED
             - PAYMENT_REQUIRED
             - INVALID_STATUS_TRANSITION
@@ -2912,9 +3174,10 @@ components:
     PartnerScope:
       type: string
       description: >
-        Permission granted by a restaurant to the partner. A restaurant may grant more
+        Permission of the partner, the same on every restaurant. Barestho may add more
         scopes later. Unknown values must be ignored.
       enum:
+        - partner:api-keys:manage
         - availabilities:read
         - reservations:write_own
         - reservations:read_all
@@ -3066,6 +3329,14 @@ components:
           nullable: true
           description: >
             Url to the partner website. This value is shown to restaurants.
+        scopes:
+          type: array
+          readOnly: true
+          description: >
+            Scopes of the partner, the same on every restaurant. Set by Barestho only.
+            An API key never uses more than these.
+          items:
+            $ref: '#/components/schemas/PartnerScope'
       example:
         uuid: 6f1c2a9e-3b7d-4e0a-9c55-2d8e4f7a1b30
         name: My Booking App
@@ -3073,6 +3344,94 @@ components:
           fr: Plateforme de réservation de restaurants.
           en: Restaurant booking marketplace.
         website_url: https://www.example.com
+        scopes:
+          - partner:api-keys:manage
+          - availabilities:read
+          - reservations:write_own
+    # -------------------------------------------------------------------------
+    # PartnerAPIKey
+    # -------------------------------------------------------------------------
+    PartnerAPIKey:
+      type: object
+      description: >
+        An API key of the partner. Keys created through the API are always read and write.
+        The token is never listed.
+      properties:
+        uuid:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 125
+          nullable: true
+          description: Free name, to tell your keys apart.
+        scopes:
+          type: array
+          nullable: true
+          description: >
+            Scopes the key can use: its own scopes, within the scopes of the partner.
+            On creation, `null` or left out gives the scopes of the key sending the request.
+            A key only grants scopes it holds itself, otherwise `400 VALIDATION_ERROR`.
+          items:
+            $ref: '#/components/schemas/PartnerScope'
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the key stops working. Must be in the future. `null`, the key never expires.
+        last_use_at:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      example:
+        uuid: 0b6f3c1e-8a52-4e8b-9f0e-2d7c5a1b4e93
+        name: Booking widget
+        scopes:
+          - availabilities:read
+          - reservations:write_own
+        expires_at: null
+        last_use_at: '2026-12-01T10:12:00Z'
+        created_at: '2026-12-01T09:00:00Z'
+        updated_at: '2026-12-01T09:00:00Z'
+    PartnerAPIKeyWithToken:
+      description: An API key with its token, returned once at creation.
+      allOf:
+        - $ref: '#/components/schemas/PartnerAPIKey'
+        - type: object
+          properties:
+            token:
+              type: string
+              readOnly: true
+              description: Password of the Basic Authentication. Store it right away.
+      example:
+        uuid: 0b6f3c1e-8a52-4e8b-9f0e-2d7c5a1b4e93
+        name: Booking widget
+        scopes:
+          - availabilities:read
+          - reservations:write_own
+        expires_at: null
+        last_use_at: null
+        created_at: '2026-12-01T09:00:00Z'
+        updated_at: '2026-12-01T09:00:00Z'
+        token: api_sec_7Lr2pQ9xWv4bN8kZ1mC6tY3hF5jD0sAe
+    PartnerAPIKeyToken:
+      type: object
+      properties:
+        token:
+          type: string
+          description: New password of the Basic Authentication. The old one stops working at once.
+      example:
+        token: api_sec_7Lr2pQ9xWv4bN8kZ1mC6tY3hF5jD0sAe
     # -------------------------------------------------------------------------
     # PartnerRestaurant
     # -------------------------------------------------------------------------
@@ -3122,16 +3481,6 @@ components:
           description: >
             IANA timezone identifier for the restaurant (e.g. `Europe/Paris`).
             All reservation `start_time` values should be interpreted in this timezone.
-        access:
-          type: object
-          readOnly: true
-          description: What the restaurant allows the partner to do.
-          properties:
-            scopes:
-              type: array
-              description: Scopes granted by the restaurant to the partner.
-              items:
-                $ref: '#/components/schemas/PartnerScope'
       required:
         - schema_name
       example:
@@ -3143,10 +3492,6 @@ components:
         latitude: 50.4598685156642
         longitude: 3.9279265707227755
         timezone: Europe/Brussels
-        access:
-          scopes:
-          - availabilities:read
-          - reservations:write_own
 
     # -------------------------------------------------------------------------
     # PartnerWebhook

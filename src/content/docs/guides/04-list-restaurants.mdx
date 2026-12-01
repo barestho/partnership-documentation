@@ -45,10 +45,7 @@ Search with `?search=` on the internal `name` and `schema_name` of the restauran
             "website": "http://www.barestho.com",
             "latitude": 50.4598685156642,
             "longitude": 3.9279265707227755,
-            "timezone": "Europe/Brussels",
-            "access": {
-                "scopes": ["availabilities:read", "reservations:write_own"]
-            }
+            "timezone": "Europe/Brussels"
         }
     ]
 }
@@ -63,10 +60,11 @@ At this stage, no write operations are available for restaurants. This endpoint 
 
 ## Permissions (scopes)
 
-Each restaurant grants you a set of **scopes**, listed in `access.scopes`. Each endpoint needs one of them. Without it, the API answers `403` with the code `SCOPE_MISSING`, and `details` lists the accepted scopes.
+Your partner account holds a set of **scopes**, the same on **every** restaurant you can use. Each endpoint needs one of them. Without it, the API answers `403` with the code `SCOPE_MISSING`, and `details` lists the accepted scopes.
 
 | Scope | Gives access to |
 |---|---|
+| `partner:api-keys:manage` | Manage your API keys (see [API Keys](/partnership-documentation/guides/03-best-practices#manage-your-api-keys)) |
 | `availabilities:read` | Availabilities, bookable slots, zones |
 | `reservations:write_own` | Create, read, update and cancel **your** reservations |
 | `reservations:read_all` | Read **every** reservation of the restaurant, from all channels |
@@ -74,7 +72,17 @@ Each restaurant grants you a set of **scopes**, listed in `access.scopes`. Each 
 | `tables:read` | Tables, [best tables](/partnership-documentation/guides/06-read-availabilities#find-the-best-tables) of a time slot |
 | `restaurant:manage` | Change the configuration of the restaurant: special options, opening hours, closed days, shifts (see [Configure the Restaurant](/partnership-documentation/guides/07-configure-the-restaurant)). Reading it needs no scope |
 
-By default, you get `availabilities:read` and `reservations:write_own`. A restaurant may grant you more, for example `reservations:manage` for a POS. Scopes are set per restaurant: always read `access.scopes` of the restaurant you work with.
+By default, you get `partner:api-keys:manage`, `availabilities:read` and `reservations:write_own`. The Barestho team may grant you more, for example `reservations:manage` for a POS. `GET /api/v1/partnership/profile/` lists the scopes of your partner account.
+
+Each API key may be limited to some of these scopes. A request can only use the scopes held by **both** your partner account and the key:
+
+| | Scopes |
+|---|---|
+| Partner account | `availabilities:read`, `reservations:write_own`, `tables:read` |
+| API key | `availabilities:read`, `tables:read`, `reservations:manage` |
+| **Request** | `availabilities:read`, `tables:read` |
+
+`reservations:manage` is ignored: the partner account does not hold it. Read the scopes of the key you use with `GET /api/v1/partnership/api-keys/current/`.
 
 <Aside type="note">
 More scopes exist for future features. Ignore the values you do not know.
