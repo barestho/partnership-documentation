@@ -40,7 +40,7 @@ You manage your API keys yourself, with a read and write key holding the `partne
 | `DELETE /api/v1/partnership/api-keys/:uuid/` | Delete a key |
 | `POST /api/v1/partnership/api-keys/:uuid/token/?action=generate` | Replace the token of a key |
 
-**Give each key only the scopes it needs.** A key for a booking widget does not need `reservations:manage`. The `scopes` of a key are the ones it can use: within your partner account and within the key itself (see [Permissions](/partnership-documentation/guides/04-list-restaurants#permissions-scopes)).
+**Give each key only the scopes it needs.** A key for a booking widget does not need `reservations:manage`. A key can only use the scopes held by both your partner account and the key itself (see [Permissions](/partnership-documentation/guides/04-list-restaurants#permissions-scopes)).
 
 ```http
 POST /api/v1/partnership/api-keys/ HTTP/1.1
