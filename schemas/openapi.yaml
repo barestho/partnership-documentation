@@ -3295,6 +3295,9 @@ components:
       type: object
       description: >
         Represents a partner profile. It contains information shown to restaurants in their partners list.
+        Restaurants also see your logo, in their partners list and as the source icon of the
+        reservations you create. The Barestho team sets it: send them a square PNG or WebP of at most
+        100 x 100 px and 500 KB. The API does not return it.
       properties:
         uuid:
           type: string

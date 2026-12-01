@@ -59,6 +59,8 @@ Authorization: Basic <base64(uuid:token)>
 }
 ```
 
+Restaurants also see your **logo**: in their partners list, and as the source icon of the reservations you create. The Barestho team sets it. Send them a square PNG or WebP image, of at most 100 x 100 px and 500 KB. The API does not return it.
+
 ## Dates and Times
 
 - Every datetime sent by Barestho is in **UTC**, in ISO 8601 with the `Z` suffix: `2026-05-12T18:00:00Z`. It holds for the answers, the webhook events and the error `timestamp`.
