@@ -1,0 +1,17 @@
+{
+    "count": 1,
+    "next": null,
+    "previous": null,
+    "results": [
+        {
+            "id": 4,
+            "display_name": "Barestho Dev",
+            "schema_name": "barestho",
+            "address": "Boulevard Samain 67, 7000 Mons Belgium",
+            "website": "http://www.barestho.com",
+            "latitude": 50.4598685156642,
+            "longitude": 3.9279265707227755,
+            "timezone": "Europe/Brussels"
+        }
+    ]
+}

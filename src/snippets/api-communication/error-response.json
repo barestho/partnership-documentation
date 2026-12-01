@@ -1,0 +1,9 @@
+{
+    "code": "VALIDATION_ERROR",
+    "message": "Invalid request.",
+    "details": [
+        { "field": "adults", "code": "MIN_VALUE", "message": "Ensure this value is greater than or equal to 1." }
+    ],
+    "request_id": "req_8f2c1e0b7a4d4c3e9b1f2a6d5c7e8f90",
+    "timestamp": "2026-05-01T10:00:00Z"
+}

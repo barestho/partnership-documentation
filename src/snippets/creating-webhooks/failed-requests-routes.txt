@@ -1,0 +1,2 @@
+GET /api/v1/partnership/webhooks/:uuid/requests/?status=PENDING
+GET /api/v1/partnership/webhooks/:uuid/requests/:request_uuid/

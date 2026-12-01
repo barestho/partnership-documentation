@@ -1,0 +1,5 @@
+GET    /api/v1/partnership/restaurants/:restaurant_id/opening-hours/
+POST   /api/v1/partnership/restaurants/:restaurant_id/opening-hours/
+GET    /api/v1/partnership/restaurants/:restaurant_id/opening-hours/:id/
+PATCH  /api/v1/partnership/restaurants/:restaurant_id/opening-hours/:id/
+DELETE /api/v1/partnership/restaurants/:restaurant_id/opening-hours/:id/

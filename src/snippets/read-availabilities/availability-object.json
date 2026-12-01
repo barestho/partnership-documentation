@@ -1,0 +1,9 @@
+"availability": {
+    "1": {  // Zone ID (e.g., "Indoor Dining")
+        "2": 6, // 6 tables for 2 people are available
+        "4": 4  // 4 tables for 4 people are available
+    },
+    "2": {  // Zone ID (e.g., "Terrace")
+        "2": 2  // Only 2 tables for 2 people available
+    }
+}

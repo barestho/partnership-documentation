@@ -1,0 +1,9 @@
+PATCH /api/v1/partnership/restaurants/:restaurant_id/reservations/:id/ HTTP/1.1
+Host: public.api.barestho.com
+Authorization: Basic <base64(uuid:token)>
+Content-Type: application/json
+
+{
+    "start_time": "2026-05-12T20:30:00+02:00",
+    "adults": 4
+}

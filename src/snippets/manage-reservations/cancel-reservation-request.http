@@ -1,0 +1,3 @@
+PATCH /api/v1/partnership/restaurants/:restaurant_id/reservations/:id/?action=cancel HTTP/1.1
+Host: public.api.barestho.com
+Authorization: Basic <base64(uuid:token)>

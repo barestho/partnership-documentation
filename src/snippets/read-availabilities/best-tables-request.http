@@ -1,0 +1,1 @@
+GET /api/v1/partnership/restaurants/:id/availabilities/best-tables/?start_time=2026-05-12T20:00:00%2B02:00&guests=4&duration=02:00:00

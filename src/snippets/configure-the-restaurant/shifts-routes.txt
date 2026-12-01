@@ -1,0 +1,5 @@
+GET    /api/v1/partnership/restaurants/:restaurant_id/shifts/
+POST   /api/v1/partnership/restaurants/:restaurant_id/shifts/
+GET    /api/v1/partnership/restaurants/:restaurant_id/shifts/:id/
+PATCH  /api/v1/partnership/restaurants/:restaurant_id/shifts/:id/
+DELETE /api/v1/partnership/restaurants/:restaurant_id/shifts/:id/

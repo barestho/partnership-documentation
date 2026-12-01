@@ -1,0 +1,5 @@
+GET    /api/v1/partnership/restaurants/:restaurant_id/closed-days/
+POST   /api/v1/partnership/restaurants/:restaurant_id/closed-days/
+GET    /api/v1/partnership/restaurants/:restaurant_id/closed-days/:id/
+PATCH  /api/v1/partnership/restaurants/:restaurant_id/closed-days/:id/
+DELETE /api/v1/partnership/restaurants/:restaurant_id/closed-days/:id/

@@ -1,0 +1,1 @@
+PATCH /api/v1/partnership/webhooks/:uuid/requests/:request_uuid/?action=retry

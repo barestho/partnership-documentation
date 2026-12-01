@@ -1,6 +1,11 @@
 ---
 title: 💬 Communicating with the API
 ---
+import { Code } from '@astrojs/starlight/components';
+import authorizationHeader from '../../../snippets/api-communication/authorization-header.txt?raw';
+import profileRequest from '../../../snippets/api-communication/profile-request.http?raw';
+import profileResponse from '../../../snippets/api-communication/profile-response.json?raw';
+import errorResponse from '../../../snippets/api-communication/error-response.json?raw';
 
 ## Environments
 
@@ -24,11 +29,7 @@ The Barestho Partnership API uses [**HTTP Basic Auth**](https://en.wikipedia.org
 - **Username**: your partner UUID
 - **Password**: your API token
 
-```
-
-Authorization: Basic <base64(uuid:token)>
-
-````
+<Code code={authorizationHeader} lang="http" />
 
 These credentials are provided by the Barestho team when your partner access is activated, one set per environment (see [Environments](#environments)).  
 Any request without valid credentials will receive a `401 Unauthorized` response, with the code `AUTHENTICATION_FAILED`. An expired token gets the message `Expired token, please use another one.`: use another key, or [create a new one](/partnership-documentation/guides/03-best-practices#manage-your-api-keys). If your partner account is disabled, the code is `PARTNER_DISABLED`.
@@ -41,23 +42,11 @@ An API token is either **read-only** or **read-write**. A write request (`POST`,
 
 Retrieve your partner profile:
 
-```http
-GET /api/v1/partnership/profile HTTP/1.1
-Host: public.api.barestho.com
-Authorization: Basic <base64(uuid:token)>
-````
+<Code code={profileRequest} lang="http" />
 
 **`200 OK` response:**
 
-```json
-{
-    "uuid": "75d278f7-9000-4b71-a929-051867d74457",
-    "name": "Barestho",
-    "description": null,
-    "website_url": "https://pro.barestho.com/",
-    "scopes": ["partner:api-keys:manage", "availabilities:read", "reservations:write_own"]
-}
-```
+<Code code={profileResponse} lang="json" />
 
 Restaurants also see your **logo**: in their partners list, and as the source icon of the reservations you create. The Barestho team sets it. Send them a square PNG or WebP image, of at most 100 x 100 px and 500 KB. The API does not return it.
 
@@ -94,17 +83,7 @@ Failed authentications have their own limit, per IP address: see [Authentication
 
 Every error uses the same format:
 
-```json
-{
-    "code": "VALIDATION_ERROR",
-    "message": "Invalid request.",
-    "details": [
-        { "field": "adults", "code": "MIN_VALUE", "message": "Ensure this value is greater than or equal to 1." }
-    ],
-    "request_id": "req_8f2c1e0b7a4d4c3e9b1f2a6d5c7e8f90",
-    "timestamp": "2026-05-01T10:00:00Z"
-}
-```
+<Code code={errorResponse} lang="json" />
 
 - `code` is **stable**: code your logic on it.
 - `message` is for humans and explains what to do. It may change.

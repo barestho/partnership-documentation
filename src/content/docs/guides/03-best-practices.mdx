@@ -1,7 +1,9 @@
 ---
 title: 🛡️ Security Best Practices
 ---
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, Code } from '@astrojs/starlight/components';
+import createApiKeyRequest from '../../../snippets/best-practices/create-api-key-request.http?raw';
+import createApiKeyResponse from '../../../snippets/best-practices/create-api-key-response.json?raw';
 
 ## Credential Security
 
@@ -42,33 +44,11 @@ You manage your API keys yourself, with a read and write key holding the `partne
 
 **Give each key only the scopes it needs.** A key for a booking widget does not need `reservations:manage`. A key can only use the scopes held by both your partner account and the key itself (see [Permissions](/partnership-documentation/guides/04-list-restaurants#permissions-scopes)).
 
-```http
-POST /api/v1/partnership/api-keys/ HTTP/1.1
-Host: public.api.barestho.com
-Authorization: Basic <base64(uuid:token)>
-Content-Type: application/json
-
-{
-    "name": "Booking widget",
-    "scopes": ["availabilities:read", "reservations:write_own"],
-    "expires_at": null
-}
-```
+<Code code={createApiKeyRequest} lang="http" />
 
 **Response `201 Created`:**
 
-```json
-{
-    "uuid": "0b6f3c1e-8a52-4e8b-9f0e-2d7c5a1b4e93",
-    "name": "Booking widget",
-    "scopes": ["availabilities:read", "reservations:write_own"],
-    "expires_at": null,
-    "last_use_at": null,
-    "created_at": "2026-12-01T09:00:00Z",
-    "updated_at": "2026-12-01T09:00:00Z",
-    "token": "api_sec_..."
-}
-```
+<Code code={createApiKeyResponse} lang="json" />
 
 The `token` is returned once, on creation and on `?action=generate`: store it right away. The new token replaces the old one at once.
 

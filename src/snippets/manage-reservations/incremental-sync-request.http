@@ -1,0 +1,1 @@
+GET /api/v1/partnership/restaurants/:restaurant_id/reservations/?updated_at__gte=2026-05-12T18:00:00.123456Z&ordering=updated_at,id HTTP/1.1

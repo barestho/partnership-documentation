@@ -1,15 +1,18 @@
 ---
 title: 📅 Read Availabilities
 ---
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, Code } from '@astrojs/starlight/components';
+import availabilitiesRequest from '../../../snippets/read-availabilities/availabilities-request.http?raw';
+import slotsRequest from '../../../snippets/read-availabilities/slots-request.http?raw';
+import slotsResponse from '../../../snippets/read-availabilities/slots-response.json?raw';
+import availabilityObject from '../../../snippets/read-availabilities/availability-object.json?raw';
+import bestTablesRequest from '../../../snippets/read-availabilities/best-tables-request.http?raw';
 
 Understanding how Barestho structures its availability is essential for displaying the correct time slots to your users. The data is organized to reflect the actual real-time capacity per **Zone** of the establishment.
 
 Reading availabilities needs the `availabilities:read` scope and the restaurant `RESERVATIONS` module. Otherwise, the API answers `403` with the code `SCOPE_MISSING` or `MODULE_DISABLED`.
 
-```
-GET /api/v1/partnership/restaurants/:id/availabilities/?from_datetime=2026-05-01T00:00:00Z&to_datetime=2026-05-31T23:59:59Z
-```
+<Code code={availabilitiesRequest} lang="http" />
 
 One request covers at most **31 days** between `from_datetime` and `to_datetime`. A longer range returns `400 VALIDATION_ERROR`: split it into several requests.
 
@@ -17,18 +20,9 @@ One request covers at most **31 days** between `from_datetime` and `to_datetime`
 
 To know when a party can book, ask for the bookable slots. Barestho applies every rule for you:
 
-```
-GET /api/v1/partnership/restaurants/:id/availabilities/slots/?from_datetime=2026-05-01T00:00:00Z&to_datetime=2026-05-31T23:59:59Z&party_size=4
-```
+<Code code={slotsRequest} lang="http" />
 
-```json
-{
-    "party_size": 4,
-    "slots": [
-        { "start_time": "2026-05-12T18:00:00Z", "last_bookable_at": "2026-05-12T16:00:00Z", "zone_ids": [1, 3] }
-    ]
-}
-```
+<Code code={slotsResponse} lang="json" />
 
 - A slot is listed when it can be booked now: shift active, no booking limit reached, `last_bookable_at` not passed, and a table free for the party **without prepayment**.
 - The slots are sorted by `start_time`, in UTC. Send `start_time` as is to create the reservation.
@@ -54,17 +48,7 @@ The availability flow follows a top-down hierarchy:
 
 The `availability` object represents the distribution of free seats within the different zones of the restaurant (e.g., Main Dining Room, Terrace, Upstairs).
 
-```json
-"availability": {
-    "1": {  // Zone ID (e.g., "Indoor Dining")
-        "2": 6, // 6 tables for 2 people are available
-        "4": 4  // 4 tables for 4 people are available
-    },
-    "2": {  // Zone ID (e.g., "Terrace")
-        "2": 2  // Only 2 tables for 2 people available
-    }
-}
-```
+<Code code={availabilityObject} lang="json" />
 
 ### Key Points to Remember
 * **First-level keys (`"1"`, `"2"`)**: Correspond to the unique identifiers of the restaurant's zones. Get their names with `GET /api/v1/partnership/restaurants/:restaurant_id/zones/`. Every zone is listed, public or not: to book a given zone with `zone_id`, choose a zone whose `is_public` is `true`. A zone that is not public is refused as `zone_id` (`400 VALIDATION_ERROR`).
@@ -113,9 +97,7 @@ If a zone does not appear in the object for a given slot, it means it is either 
 
 To know which tables Barestho would give to a reservation, ask for the best tables of a time slot. It needs the `tables:read` scope and the restaurant `RESERVATIONS` module.
 
-```
-GET /api/v1/partnership/restaurants/:id/availabilities/best-tables/?start_time=2026-05-12T20:00:00%2B02:00&guests=4&duration=02:00:00
-```
+<Code code={bestTablesRequest} lang="http" />
 
 | Parameter | Required | Content |
 |---|---|---|

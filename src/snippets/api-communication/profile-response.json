@@ -1,0 +1,7 @@
+{
+    "uuid": "75d278f7-9000-4b71-a929-051867d74457",
+    "name": "Barestho",
+    "description": null,
+    "website_url": "https://pro.barestho.com/",
+    "scopes": ["partner:api-keys:manage", "availabilities:read", "reservations:write_own"]
+}

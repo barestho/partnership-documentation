@@ -1,0 +1,11 @@
+{
+    "partner_uuid": "550e8400-e29b-41d4-a716-446655440000",
+    "webhook_uuid": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "event": "RESERVATION_CONFIRMED",
+    "test": false,
+    "payload": {
+        "restaurant": "le-bistrot",
+        "occurred_at": "2026-05-12T13:39:58Z",
+        "reservation": { "id": 25, "first_name": "Jane", "last_name": "Doe", "start_time": "2026-05-12T18:00:00Z", "duration": "02:00:00", "adults": 4, "children": 0, "confirmed": true, "cancelled": false, "arrived": false, "no_show": false, "metadata": null, "source": "BARESTHO_PARTNER", "initiator_partner_name": "Acme Booking", "updated_at": "2026-05-12T13:39:58Z" }
+    }
+}

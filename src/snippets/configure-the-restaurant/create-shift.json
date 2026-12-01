@@ -1,0 +1,3 @@
+POST /api/v1/partnership/restaurants/:restaurant_id/shifts/
+
+{ "weekday": 4, "from_hour": "12:00:00", "to_hour": "14:30:00", "max_seats": 8 }

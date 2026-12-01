@@ -1,7 +1,21 @@
 ---
 title: ⚙️ Configure the Restaurant
 ---
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, Code } from '@astrojs/starlight/components';
+import specialOptionCategoriesRoutes from '../../../snippets/configure-the-restaurant/special-option-categories-routes.txt?raw';
+import specialOptionCategory from '../../../snippets/configure-the-restaurant/special-option-category.json?raw';
+import specialOptionsRoutes from '../../../snippets/configure-the-restaurant/special-options-routes.txt?raw';
+import specialOption from '../../../snippets/configure-the-restaurant/special-option.json?raw';
+import reservationSpecialOptions from '../../../snippets/configure-the-restaurant/reservation-special-options.json?raw';
+import openingHoursRoutes from '../../../snippets/configure-the-restaurant/opening-hours-routes.txt?raw';
+import openingHour from '../../../snippets/configure-the-restaurant/opening-hour.json?raw';
+import closedDaysRoutes from '../../../snippets/configure-the-restaurant/closed-days-routes.txt?raw';
+import closedDay from '../../../snippets/configure-the-restaurant/closed-day.json?raw';
+import shiftsRoutes from '../../../snippets/configure-the-restaurant/shifts-routes.txt?raw';
+import shift from '../../../snippets/configure-the-restaurant/shift.json?raw';
+import createShift from '../../../snippets/configure-the-restaurant/create-shift.json?raw';
+import shiftExceptionClosed from '../../../snippets/configure-the-restaurant/shift-exception-closed.json?raw';
+import shiftSpecialOpening from '../../../snippets/configure-the-restaurant/shift-special-opening.json?raw';
 
 Any access granted by the restaurant lets you **read** its configuration, without any scope. **Changing** it needs an API key with the `restaurant:manage` scope, read and write. See [Permissions](/partnership-documentation/guides/04-list-restaurants#permissions-scopes).
 
@@ -11,27 +25,9 @@ Special options are the choices a guest makes when booking: allergies, type of m
 
 ### Categories
 
-```
-GET    /api/v1/partnership/restaurants/:restaurant_id/special-options/categories/
-POST   /api/v1/partnership/restaurants/:restaurant_id/special-options/categories/
-GET    /api/v1/partnership/restaurants/:restaurant_id/special-options/categories/:id/
-PATCH  /api/v1/partnership/restaurants/:restaurant_id/special-options/categories/:id/
-DELETE /api/v1/partnership/restaurants/:restaurant_id/special-options/categories/:id/
-```
+<Code code={specialOptionCategoriesRoutes} lang="text" />
 
-```json
-{
-    "id": 2,
-    "label": "Allergies",
-    "description": "Tell us about your allergies.",
-    "required": false,
-    "unique_choice": false,
-    "active": true,
-    "options": [
-        { "id": 7, "label": "Gluten", "message": null, "active": true }
-    ]
-}
-```
+<Code code={specialOptionCategory} lang="json" />
 
 | Field | Content |
 |---|---|
@@ -46,24 +42,9 @@ Filter the list with `?active=` and `?required=`, search with `?search=` (label)
 
 ### Options
 
-```
-GET    /api/v1/partnership/restaurants/:restaurant_id/special-options/
-POST   /api/v1/partnership/restaurants/:restaurant_id/special-options/
-GET    /api/v1/partnership/restaurants/:restaurant_id/special-options/:id/
-PATCH  /api/v1/partnership/restaurants/:restaurant_id/special-options/:id/
-DELETE /api/v1/partnership/restaurants/:restaurant_id/special-options/:id/
-```
+<Code code={specialOptionsRoutes} lang="text" />
 
-```json
-{
-    "id": 7,
-    "category_id": 2,
-    "category_label": "Allergies",
-    "label": "Gluten",
-    "message": null,
-    "active": true
-}
-```
+<Code code={specialOption} lang="json" />
 
 | Field | Content |
 |---|---|
@@ -86,9 +67,7 @@ To pause a category or an option for a while, set `active` to `false` instead: i
 
 Send `special_option_ids` when you [create](/partnership-documentation/guides/05-manage-reservations#create-a-reservation) or [update](/partnership-documentation/guides/05-manage-reservations#update-a-reservation) a reservation:
 
-```json
-{ "special_option_ids": [7, 12] }
-```
+<Code code={reservationSpecialOptions} lang="json" />
 
 - Each option must be active, in an active category. Otherwise: `400 VALIDATION_ERROR`.
 - A category with `unique_choice` takes one option at most. Otherwise: `400 VALIDATION_ERROR`.
@@ -99,17 +78,9 @@ Send `special_option_ids` when you [create](/partnership-documentation/guides/05
 
 The opening hours tell the guests when the restaurant is open. They are shown in the booking widget only: **they do not change the availabilities**, which come from the [shifts](#shifts) of the restaurant.
 
-```
-GET    /api/v1/partnership/restaurants/:restaurant_id/opening-hours/
-POST   /api/v1/partnership/restaurants/:restaurant_id/opening-hours/
-GET    /api/v1/partnership/restaurants/:restaurant_id/opening-hours/:id/
-PATCH  /api/v1/partnership/restaurants/:restaurant_id/opening-hours/:id/
-DELETE /api/v1/partnership/restaurants/:restaurant_id/opening-hours/:id/
-```
+<Code code={openingHoursRoutes} lang="text" />
 
-```json
-{ "id": 3, "weekday": 0, "from_hour": "11:30:00", "to_hour": "14:30:00" }
-```
+<Code code={openingHour} lang="json" />
 
 | Field | Content |
 |---|---|
@@ -133,17 +104,9 @@ A day can have several ranges, e.g. lunch and dinner. The list is sorted by `wee
 
 Closed days are the exceptional closings of the restaurant: holidays, works, private events… No new reservation can be made on these days: the [availabilities](/partnership-documentation/guides/06-read-availabilities) list no slot, and Google is updated too.
 
-```
-GET    /api/v1/partnership/restaurants/:restaurant_id/closed-days/
-POST   /api/v1/partnership/restaurants/:restaurant_id/closed-days/
-GET    /api/v1/partnership/restaurants/:restaurant_id/closed-days/:id/
-PATCH  /api/v1/partnership/restaurants/:restaurant_id/closed-days/:id/
-DELETE /api/v1/partnership/restaurants/:restaurant_id/closed-days/:id/
-```
+<Code code={closedDaysRoutes} lang="text" />
 
-```json
-{ "id": 12, "from_day": "2026-12-24", "to_day": "2026-12-26" }
-```
+<Code code={closedDay} lang="json" />
 
 | Field | Content |
 |---|---|
@@ -167,13 +130,7 @@ Closing days does not cancel the reservations already taken on these days: they 
 
 Shifts are the services of the restaurant: lunch, dinner… They set **when guests can book**, for how many guests, and until when. The [availabilities](/partnership-documentation/guides/06-read-availabilities) come from them: a time with no shift has no slot.
 
-```
-GET    /api/v1/partnership/restaurants/:restaurant_id/shifts/
-POST   /api/v1/partnership/restaurants/:restaurant_id/shifts/
-GET    /api/v1/partnership/restaurants/:restaurant_id/shifts/:id/
-PATCH  /api/v1/partnership/restaurants/:restaurant_id/shifts/:id/
-DELETE /api/v1/partnership/restaurants/:restaurant_id/shifts/:id/
-```
+<Code code={shiftsRoutes} lang="text" />
 
 ### Kinds of Shifts
 
@@ -187,34 +144,7 @@ The `kind` is read-only: it follows `date` and `replaces_shift_id` at the creati
 
 ### Fields
 
-```json
-{
-    "id": 6,
-    "kind": "WEEKLY",
-    "date": null,
-    "replaces_shift_id": null,
-    "weekday": 3,
-    "from_hour": "18:00:00",
-    "to_hour": "21:30:00",
-    "active": true,
-    "interval": 30,
-    "min_seats": 1,
-    "max_seats": 16,
-    "shift_limit_active": false,
-    "shift_seats_limit": 16,
-    "interval_limit_active": false,
-    "interval_seats_limit": 1,
-    "message": null,
-    "show_message": false,
-    "override_before_service": false,
-    "duration_before_service": false,
-    "reservation_before_duration": "01:00:00",
-    "show_call_option": true,
-    "show_call_option_on_limit_reached": true,
-    "created_at": "2026-03-27T16:29:46.462481Z",
-    "updated_at": "2026-03-27T16:29:46.462539Z"
-}
-```
+<Code code={shift} lang="json" />
 
 | Field | Content |
 |---|---|
@@ -254,23 +184,15 @@ The list is sorted by `date`, `weekday`, then `from_hour`: the weekly shifts com
 
 ### Create a Shift
 
-```json
-POST /api/v1/partnership/restaurants/:restaurant_id/shifts/
-
-{ "weekday": 4, "from_hour": "12:00:00", "to_hour": "14:30:00", "max_seats": 8 }
-```
+<Code code={createShift} lang="json" />
 
 An exception only needs its `date` and the shift it replaces: the hours, the interval and the party sizes you do not send are taken from the replaced shift. To close a weekly shift on one day:
 
-```json
-{ "date": "2026-12-24", "replaces_shift_id": 6, "active": false }
-```
+<Code code={shiftExceptionClosed} lang="json" />
 
 A special opening needs its `date` and its hours:
 
-```json
-{ "date": "2026-12-27", "from_hour": "12:00:00", "to_hour": "15:00:00" }
-```
+<Code code={shiftSpecialOpening} lang="json" />
 
 The other fields take their default values. The creations accept an `Idempotency-Key` header.
 

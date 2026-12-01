@@ -1,0 +1,2 @@
+POST /api/v1/partnership/restaurants/:restaurant_id/reservations/ HTTP/1.1
+Idempotency-Key: 5f0c7b1e-8a43-4d6e-9f0a-2b7c1d9e4a10

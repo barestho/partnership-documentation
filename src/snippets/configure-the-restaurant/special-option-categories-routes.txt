@@ -1,0 +1,5 @@
+GET    /api/v1/partnership/restaurants/:restaurant_id/special-options/categories/
+POST   /api/v1/partnership/restaurants/:restaurant_id/special-options/categories/
+GET    /api/v1/partnership/restaurants/:restaurant_id/special-options/categories/:id/
+PATCH  /api/v1/partnership/restaurants/:restaurant_id/special-options/categories/:id/
+DELETE /api/v1/partnership/restaurants/:restaurant_id/special-options/categories/:id/

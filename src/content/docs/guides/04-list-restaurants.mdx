@@ -1,7 +1,9 @@
 ---
 title: 🍽️ Restaurant Access
 ---
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, Code } from '@astrojs/starlight/components';
+import restaurantsRequest from '../../../snippets/list-restaurants/restaurants-request.http?raw';
+import restaurantsResponse from '../../../snippets/list-restaurants/restaurants-response.json?raw';
 
 ## Prerequisites
 
@@ -22,34 +24,14 @@ For a restaurant you cannot use:
 
 Once agreement is obtained, you can retrieve the list of your accessible restaurants via:
 
-```http
-GET /api/v1/partnership/restaurants/?limit=10&offset=0 HTTP/1.1
-Host: public.api.barestho.com
-Authorization: Basic <base64(uuid:token)>
-```
+<Code code={restaurantsRequest} lang="http" />
 
 Search with `?search=` on the internal `name` and `schema_name` of the restaurant (case-insensitive). `display_name` cannot be searched.
 
 **Response `200 OK`:**
-```json
-{
-    "count": 1,
-    "next": null,
-    "previous": null,
-    "results": [
-        {
-            "id": 4,
-            "display_name": "Barestho Dev",
-            "schema_name": "barestho",
-            "address": "Boulevard Samain 67, 7000 Mons Belgium",
-            "website": "http://www.barestho.com",
-            "latitude": 50.4598685156642,
-            "longitude": 3.9279265707227755,
-            "timezone": "Europe/Brussels"
-        }
-    ]
-}
-```
+
+<Code code={restaurantsResponse} lang="json" />
+
 <Aside type="note">
 This list only returns restaurants that have actively granted access. It may change at any time if a restaurant revokes or grants new rights.
 </Aside>

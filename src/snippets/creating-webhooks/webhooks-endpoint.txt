@@ -1,0 +1,1 @@
+https://public.api.barestho.com/api/v1/partnership/webhooks/

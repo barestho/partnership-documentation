@@ -1,0 +1,10 @@
+{
+    "uuid": "0b6f3c1e-8a52-4e8b-9f0e-2d7c5a1b4e93",
+    "name": "Booking widget",
+    "scopes": ["availabilities:read", "reservations:write_own"],
+    "expires_at": null,
+    "last_use_at": null,
+    "created_at": "2026-12-01T09:00:00Z",
+    "updated_at": "2026-12-01T09:00:00Z",
+    "token": "api_sec_..."
+}

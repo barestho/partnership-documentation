@@ -1,0 +1,11 @@
+{
+    "id": 2,
+    "label": "Allergies",
+    "description": "Tell us about your allergies.",
+    "required": false,
+    "unique_choice": false,
+    "active": true,
+    "options": [
+        { "id": 7, "label": "Gluten", "message": null, "active": true }
+    ]
+}
