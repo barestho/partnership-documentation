@@ -2257,6 +2257,7 @@ paths:
       summary: Update an API key
       description: >
         Changes `name`, `scopes` or `expires_at`. Only the fields sent change.
+        `scopes` set to `null` gives the key the scopes of the key sending the request.
 
         **Required scope:** `partner:api-keys:manage`, with a read and write API key. A key only manages the keys whose scopes it holds, otherwise `400 VALIDATION_ERROR`.
       tags:
@@ -3372,6 +3373,8 @@ components:
           description: >
             Scopes the key can use: its own scopes, within the scopes of the partner.
             On creation, `null` or left out gives the scopes of the key sending the request.
+            On update, `null` gives the scopes of the key sending the request, and left out
+            keeps the current scopes.
             A key only grants scopes it holds itself, otherwise `400 VALIDATION_ERROR`.
           items:
             $ref: '#/components/schemas/PartnerScope'

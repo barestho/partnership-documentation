@@ -75,6 +75,7 @@ The `token` is returned once, on creation and on `?action=generate`: store it ri
 Rules:
 - A created key is always read and write.
 - `scopes` set to `null`, or left out, gives the new key the scopes of the key sending the request.
+- On update, `scopes` set to `null` gives the key the scopes of the key sending the request. Left out, the scopes do not change.
 - A key only grants scopes it holds itself, and only manages (update, delete, new token) the keys whose scopes it holds. Otherwise: `400 VALIDATION_ERROR`.
 - `expires_at` must be in the future. `null`: the key never expires.
 - You have at most 5 keys: `400 API_KEY_LIMIT_REACHED`.
