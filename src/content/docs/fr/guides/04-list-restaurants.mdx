@@ -1,0 +1,84 @@
+---
+title: 🍽️ Accès aux restaurants
+---
+import { Aside, Code } from '@astrojs/starlight/components';
+import restaurantsRequest from '../../../../snippets/list-restaurants/restaurants-request.http?raw';
+import restaurantsResponse from '../../../../snippets/list-restaurants/restaurants-response.json?raw';
+
+## Prérequis
+
+Avant qu'un restaurant apparaisse dans votre liste, son gérant doit d'abord **autoriser explicitement votre accès** depuis le back-office Barestho. Sans cet accord, le restaurant n'est pas visible, même s'il est présent sur la plateforme.
+
+<Aside type="note">
+Si vous êtes un client Barestho qui gère ses propres restaurants, le lien mis en place par l'équipe Barestho vaut accord : aucune autorisation supplémentaire n'est nécessaire.
+</Aside>
+
+Pour un restaurant que vous ne pouvez pas utiliser :
+
+| Cas | Réponse |
+|---|---|
+| Non lié à vous, ou inconnu | `404` avec le code `NOT_FOUND` |
+| Lié à vous, mais accès non accordé | `403` avec le code `RESTAURANT_ACCESS_DENIED` |
+
+## Lister les restaurants accessibles
+
+Une fois l'accord obtenu, vous pouvez récupérer la liste de vos restaurants accessibles avec :
+
+<Code code={restaurantsRequest} lang="http" />
+
+Recherchez avec `?search=` sur le `name` interne et le `schema_name` du restaurant (sans tenir compte de la casse). La recherche sur `display_name` n'est pas possible.
+
+**Réponse `200 OK` :**
+
+<Code code={restaurantsResponse} lang="json" />
+
+<Aside type="note">
+Cette liste renvoie uniquement les restaurants qui ont activement donné leur accès. Elle peut changer à tout moment si un restaurant retire ou accorde de nouveaux droits.
+</Aside>
+
+<Aside type="caution">
+Pour l'instant, aucune opération d'écriture n'est disponible sur les restaurants. Cet endpoint est accessible en lecture seule.
+</Aside>
+
+## Permissions (scopes)
+
+Votre compte partenaire possède un ensemble de **scopes**, les mêmes sur **tous** les restaurants que vous pouvez utiliser. Chaque endpoint demande l'un d'eux. Sans lui, l'API répond `403` avec le code `SCOPE_MISSING`, et `details` liste les scopes acceptés.
+
+| Scope | Donne accès à |
+|---|---|
+| `partner:api-keys:manage` | Gérer vos clés API (voir [Clés API](/partnership-documentation/fr/guides/03-best-practices#gérer-vos-clés-api)) |
+| `availabilities:read` | Disponibilités, créneaux réservables, zones |
+| `reservations:write_own` | Créer, lire, modifier et annuler **vos** réservations |
+| `reservations:read_all` | Lire **toutes** les réservations du restaurant, de tous les canaux |
+| `reservations:manage` | Modifier n'importe quelle réservation et changer son statut |
+| `tables:read` | Tables, [meilleures tables](/partnership-documentation/fr/guides/06-read-availabilities#trouver-les-meilleures-tables) d'un créneau |
+| `restaurant:manage` | Changer la configuration du restaurant : options spéciales, heures d'ouverture, jours de fermeture, shifts (voir [Configurer le restaurant](/partnership-documentation/fr/guides/07-configure-the-restaurant)). La lecture ne demande aucun scope |
+
+Par défaut, vous recevez `partner:api-keys:manage`, `availabilities:read` et `reservations:write_own`. L'équipe Barestho peut vous en accorder d'autres, par exemple `reservations:manage` pour une caisse (POS). `GET /api/v1/partnership/profile/` liste les scopes de votre compte partenaire.
+
+Chaque clé API peut être limitée à une partie de ces scopes. Une requête ne peut utiliser que les scopes détenus **à la fois** par votre compte partenaire et par la clé :
+
+| | Scopes |
+|---|---|
+| Compte partenaire | `availabilities:read`, `reservations:write_own`, `tables:read` |
+| Clé API | `availabilities:read`, `tables:read`, `reservations:manage` |
+| **Requête** | `availabilities:read`, `tables:read` |
+
+`reservations:manage` est ignoré : le compte partenaire ne le possède pas. Lisez les scopes de la clé que vous utilisez avec `GET /api/v1/partnership/api-keys/current/`.
+
+<Aside type="note">
+D'autres scopes existent pour de futures fonctionnalités. Ignorez les valeurs que vous ne connaissez pas.
+</Aside>
+
+## Modules du restaurant
+
+Un scope ne suffit pas quand le restaurant a désactivé le module concerné. L'API répond alors `403` avec le code `MODULE_DISABLED`, et `details` nomme le module. Aujourd'hui, le module `RESERVATIONS` conditionne les disponibilités (détaillées, créneaux réservables et meilleures tables) et la création de réservations.
+
+## Zones et tables
+
+| Endpoint | Scope | Contenu |
+|---|---|---|
+| `GET /api/v1/partnership/restaurants/:restaurant_id/zones/` | `availabilities:read` | Zones : `id`, `name`, `description`, `is_public`, `priority` |
+| `GET /api/v1/partnership/restaurants/:restaurant_id/tables/` | `tables:read` | Tables : `id`, `name`, `zone_id`, `zone_name`, `seats`, `min_seats`, `type`, `priority` |
+
+Les deux listes sont paginées avec `limit` et `offset`. Elles contiennent aussi les éléments inactifs : ajoutez `active=true` pour les exclure. Les zones se filtrent sur `name` ; les tables se filtrent sur `name`, `zone`, `zone_name` et `seats`. Triez avec `?ordering=` : les zones sur `priority` ou `id` ; les tables sur `priority`, `id`, `name`, `seats`, `min_seats`, `type`, `zone` ou `zone_name`. Ajoutez `-` pour un tri décroissant, par exemple `?ordering=-seats`. Recherchez avec `?search=` : les zones sur leurs noms interne et public ; les tables sur leur nom et les noms de leur zone. Les id de zone sont les clés de l'objet `availability`, et les valeurs de `zone_ids` dans les créneaux réservables (voir [Lire les disponibilités](/partnership-documentation/fr/guides/06-read-availabilities)). Avec moins de deux zones publiques, les disponibilités ne détaillent pas les zones : elles les additionnent sous la clé `"0"`, et `zone_ids` est vide.

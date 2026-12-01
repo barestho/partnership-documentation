@@ -1,0 +1,92 @@
+---
+title: 🛡️ Best practices voor beveiliging
+---
+import { Aside, Code } from '@astrojs/starlight/components';
+import createApiKeyRequest from '../../../../snippets/best-practices/create-api-key-request.http?raw';
+import createApiKeyResponse from '../../../../snippets/best-practices/create-api-key-response.json?raw';
+
+## Beveiliging van inloggegevens
+
+### API-sleutel
+
+Uw API-token wordt bij elke request onversleuteld verstuurd, in de header `Authorization`. Behandel het met dezelfde zorg als een wachtwoord.
+
+**Aanbevelingen:**
+- Commit het nooit in een versiebeheersysteem (Git of een ander)
+- Bewaar het in een omgevingsvariabele of een secret manager (Vault, AWS Secrets Manager, enz.)
+- Stel het nooit bloot aan de clientkant (browser, mobiele app)
+
+<Aside type="note">
+Barestho bewaart uw tokens niet onversleuteld: ze worden bij ons gehasht. Bij verlies kunnen ze niet worden teruggehaald. [Genereer een nieuw token](#uw-api-sleutels-beheren) voor de sleutel, of vraag het aan het Barestho-team.
+</Aside>
+
+<Aside type="tip">
+U kunt **meerdere API-sleutels** tegelijk hebben. Zo kunt u bijvoorbeeld een sleutel roteren zonder onderbreking.
+</Aside>
+
+Een token kan een vervaldatum hebben. Een verlopen token krijgt `401 AUTHENTICATION_FAILED` met de melding `Expired token, please use another one.`: roteer vóór de vervaldatum.
+
+Probeer een request die mislukt is met `401` niet opnieuw: corrigeer eerst de inloggegevens. Na 20 mislukte authenticaties in 15 minuten krijgt elke request van uw IP-adres `429 RATE_LIMITED` tot het einde van het venster, ook met geldige gegevens (zie [Authenticatie](/partnership-documentation/nl/guides/01-api-communication#authenticatie)).
+
+### Uw API-sleutels beheren
+
+U beheert uw API-sleutels zelf, met een sleutel voor lezen en schrijven die de scope `partner:api-keys:manage` heeft. Elke andere sleutel krijgt `403` (`SCOPE_MISSING` of `API_KEY_READ_ONLY`).
+
+| Endpoint | Actie |
+|---|---|
+| `GET /api/v1/partnership/api-keys/current/` | De sleutel van de request lezen. Elke sleutel mag dit, ook alleen-lezen, zonder scope |
+| `GET /api/v1/partnership/api-keys/` | Uw sleutels oplijsten (`limit`, `offset`) |
+| `POST /api/v1/partnership/api-keys/` | Een sleutel aanmaken: `name`, `scopes`, `expires_at` |
+| `GET /api/v1/partnership/api-keys/:uuid/` | Een sleutel lezen |
+| `PATCH /api/v1/partnership/api-keys/:uuid/` | `name`, `scopes` of `expires_at` wijzigen |
+| `DELETE /api/v1/partnership/api-keys/:uuid/` | Een sleutel verwijderen |
+| `POST /api/v1/partnership/api-keys/:uuid/token/?action=generate` | Het token van een sleutel vervangen |
+
+**Geef elke sleutel alleen de scopes die hij nodig heeft.** Een sleutel voor een reserveringswidget heeft `reservations:manage` niet nodig. Een sleutel kan alleen de scopes gebruiken die zowel uw partneraccount als de sleutel zelf heeft (zie [Rechten](/partnership-documentation/nl/guides/04-list-restaurants#rechten-scopes)).
+
+<Code code={createApiKeyRequest} lang="http" />
+
+**Antwoord `201 Created`:**
+
+<Code code={createApiKeyResponse} lang="json" />
+
+Het `token` wordt maar één keer teruggegeven, bij het aanmaken en bij `?action=generate`: bewaar het meteen. Het nieuwe token vervangt het oude onmiddellijk.
+
+Regels:
+- Een aangemaakte sleutel is altijd voor lezen en schrijven.
+- `scopes` op `null`, of weggelaten, geeft de nieuwe sleutel de scopes van de sleutel die de request verstuurt.
+- Bij een wijziging geeft `scopes` op `null` de sleutel de scopes van de sleutel die de request verstuurt. Weggelaten blijven de scopes ongewijzigd.
+- Een sleutel kent alleen scopes toe die hij zelf heeft, en beheert (wijzigen, verwijderen, nieuw token) alleen de sleutels waarvan hij de scopes heeft. Anders: `400 VALIDATION_ERROR`.
+- `expires_at` moet in de toekomst liggen. `null`: de sleutel verloopt nooit.
+- U hebt maximaal 5 sleutels: `400 API_KEY_LIMIT_REACHED`.
+- Een sleutel kan zichzelf niet verwijderen: `400 API_KEY_IN_USE`. Hij kan wel zijn eigen token vervangen.
+
+<Aside type="tip">
+Een sleutel roteren zonder onderbreking: maak een nieuwe sleutel aan, rol zijn token uit en verwijder dan de oude sleutel.
+</Aside>
+
+---
+
+### Webhooktoken
+
+De `auth_token` die Barestho genereert bij het aanmaken van een webhook, dient om de echtheid van binnenkomende requests te controleren.
+
+**Aanbevelingen:**
+- Bewaar het veilig, net als uw API-sleutel
+
+<Aside type="note">
+Barestho versleutelt webhooktokens in rust.
+</Aside>
+
+---
+
+## Betrouwbaarheid
+
+Netwerken vallen uit en events kunnen gemist worden. Met deze gewoonten blijven uw gegevens juist:
+
+- **Probeer schrijfacties veilig opnieuw.** Stuur een header `Idempotency-Key` (een nieuwe UUID per bewerking) mee bij het aanmaken en wijzigen van een reservering, statusacties inbegrepen. Een nieuwe poging met dezelfde sleutel geeft het eerste antwoord terug, in plaats van een duplicaat aan te maken of te mislukken op een actie die al uitgevoerd is. Zie [Veilig opnieuw proberen](/partnership-documentation/nl/guides/05-manage-reservations#veilig-opnieuw-proberen).
+- **Reserveer op basis van de boekbare tijdsloten.** `GET /availabilities/slots/` toont alleen de tijdsloten die nu boekbaar zijn voor uw groepsgrootte. Zie [Reserveerbare tijdsloten](/partnership-documentation/nl/guides/06-read-availabilities#reserveerbare-tijdsloten).
+- **Haal achterstand in met een incrementele synchronisatie.** Webhooks kunnen te laat, dubbel of in de verkeerde volgorde aankomen. Lees de reserveringen die gewijzigd zijn sinds uw laatste synchronisatie met `updated_at__gte`. Zie [Incrementele synchronisatie](/partnership-documentation/nl/guides/05-manage-reservations#incrementele-synchronisatie).
+- **Ontdubbel webhookevents** met `X-Webhook-Request-Id`, en negeer een event dat ouder is dan de `updated_at` die u hebt. Zie [Levering en nieuwe pogingen](/partnership-documentation/nl/guides/02-creating-webhooks#levering-en-nieuwe-pogingen).
+- **Respecteer de request-limiet.** Bij `429` wacht u `Retry-After` seconden. Zie [Request-limiet](/partnership-documentation/nl/guides/01-api-communication#request-limiet).
+- **Stuur datums met een tijdzone** (`Z` of `+02:00`). Filters weigeren een datum en tijd zonder tijdzone.

@@ -1,0 +1,125 @@
+---
+title: 💬 Communiceren met de API
+---
+import { Code } from '@astrojs/starlight/components';
+import authorizationHeader from '../../../../snippets/api-communication/authorization-header.txt?raw';
+import profileRequest from '../../../../snippets/api-communication/profile-request.http?raw';
+import profileResponse from '../../../../snippets/api-communication/profile-response.json?raw';
+import errorResponse from '../../../../snippets/api-communication/error-response.json?raw';
+
+## Omgevingen
+
+| Omgeving | Basis-URL | Gebruik |
+|---|---|---|
+| Stage | `https://public.api.stage0.barestho-stage.ovh/` | Ontwikkeling en tests |
+| Productie | `https://public.api.barestho.com/` | Live integratie |
+
+:::caution[Eerst stage]
+Stage doorlopen is **verplicht** vóór elke integratie in productie. Ontwikkel en test uw integratie op stage. Ga pas naar productie als ze daar werkt.
+:::
+
+Elke omgeving heeft eigen inloggegevens (partner-UUID en API-token), geleverd door het Barestho-team. De stage-gegevens werken niet in productie, en omgekeerd.
+
+De voorbeelden in deze documentatie gebruiken de productiehost. Vervang die door de stagehost tijdens de ontwikkeling.
+
+## Authenticatie
+
+De Barestho Partnership API gebruikt [**HTTP Basic Auth**](https://en.wikipedia.org/wiki/Basic_access_authentication). Elke request moet uw inloggegevens, gecodeerd in Base64, meesturen in de header `Authorization`:
+
+- **Gebruikersnaam**: uw partner-UUID
+- **Wachtwoord**: uw API-token
+
+<Code code={authorizationHeader} lang="http" />
+
+Het Barestho-team levert deze gegevens bij de activering van uw partnertoegang, één set per omgeving (zie [Omgevingen](#omgevingen)).  
+Elke request zonder geldige gegevens krijgt een `401 Unauthorized`-antwoord, met de code `AUTHENTICATION_FAILED`. Een verlopen token krijgt de melding `Expired token, please use another one.`: gebruik een andere sleutel, of [maak een nieuwe aan](/partnership-documentation/nl/guides/03-best-practices#uw-api-sleutels-beheren). Als uw partneraccount uitgeschakeld is, is de code `PARTNER_DISABLED`.
+
+Na **20 mislukte authenticaties in 15 minuten** vanaf hetzelfde IP-adres krijgt elke request van dit adres `429 RATE_LIMITED`, ook met geldige gegevens, tot het einde van het venster (zie `Retry-After`). Controleer uw gegevens voor u het opnieuw probeert.
+
+Een API-token is ofwel **alleen-lezen**, ofwel **lezen en schrijven**. Een schrijfrequest (`POST`, `PATCH`, `PUT`, `DELETE`) met een alleen-lezentoken krijgt een `403`-antwoord met de code `API_KEY_READ_ONLY`.
+
+### Voorbeeld
+
+Uw partnerprofiel opvragen:
+
+<Code code={profileRequest} lang="http" />
+
+**Antwoord `200 OK`:**
+
+<Code code={profileResponse} lang="json" />
+
+Restaurants zien ook uw **logo**: in hun partnerlijst, en als bronicoon van de reserveringen die u aanmaakt. Het Barestho-team stelt het in. Stuur het een vierkante PNG- of WebP-afbeelding van maximaal 100 x 100 px en 500 kB. De API geeft het niet terug.
+
+## Datums en tijden
+
+- Elke datum die Barestho verstuurt, is in **UTC**, in ISO 8601 met het achtervoegsel `Z`: `2026-05-12T18:00:00Z`. Dat geldt voor de antwoorden, de webhookevents en de `timestamp` van fouten.
+- Foutmeldingen geven hun datums in hetzelfde UTC-formaat, bv. `on 2026-05-12T18:00:00Z`.
+- Stuur uw datums met een tijdverschil (`Z` of `+02:00`).
+- Duren gebruiken overal `HH:MM:SS`, bv. `02:00:00`.
+- Om lokale tijden te tonen, rekent u om met de `timezone` van het restaurantobject.
+
+:::caution
+**Brekende wijziging:** datums werden vroeger teruggegeven in de tijdzone van de server (`+01:00` of `+02:00`), en webhookevents gebruikten andere formaten. Vergelijk tijdstippen, geen strings. Beschikbaarheden zijn gegroepeerd per UTC-datum en geven geen `from_hour` meer.
+:::
+
+## Request-limiet
+
+De API is beperkt tot **60 requests per minuut** per partner, over een glijdend venster. Korte pieken zijn toegestaan binnen deze limiet. Daarboven krijgen requests een `429 Too Many Requests`-antwoord met de code `RATE_LIMITED`.
+
+Elk antwoord bevat deze headers:
+
+| Header | Inhoud |
+|---|---|
+| `X-RateLimit-Limit` | Toegestane requests per venster |
+| `X-RateLimit-Remaining` | Resterende requests in het huidige venster |
+| `X-RateLimit-Reset` | Unix-timestamp waarop de oudste getelde request het venster verlaat |
+| `Retry-After` | Aantal seconden wachten (alleen bij `429`) |
+
+Wacht `Retry-After` seconden voor u het opnieuw probeert. Gebruik anders exponentiële backoff.
+
+Mislukte authenticaties hebben een eigen limiet, per IP-adres: zie [Authenticatie](#authenticatie). Deze `429` bevat `Retry-After`, maar geen `X-RateLimit-*`-header.
+
+## Fouten
+
+Elke fout heeft hetzelfde formaat:
+
+<Code code={errorResponse} lang="json" />
+
+- `code` is **stabiel**: baseer uw logica erop.
+- `message` is bedoeld voor mensen en legt uit wat u moet doen. Het kan veranderen.
+- Elke fout door de inhoud van uw request is een `400`. Lees `code` om te weten welke.
+- Een `409` betekent dat de huidige staat van een resource de actie verhindert.
+- `details` somt de ongeldige velden op. `field` is een pad (`guest.email`), of `null` voor een algemene fout.
+- `request_id` wordt ook verstuurd in de header `X-Request-Id` van **elk** antwoord. Vermeld het als u contact opneemt met support.
+
+| HTTP | `code` | Wanneer |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Een veld ontbreekt of is ongeldig |
+| 400 | `SLOT_UNAVAILABLE` | Geen tafel vrij voor dit tijdslot |
+| 400 | `PAYMENT_REQUIRED` | Het tijdslot vraagt een voorafbetaling, nog niet ondersteund door de API |
+| 400 | `DUPLICATE_WEBHOOK_URL` | Een andere webhook van u gebruikt deze `url` al |
+| 400 | `WEBHOOK_LIMIT_REACHED` | U hebt al het maximumaantal webhooks (10) |
+| 400 | `INVALID_STATUS_TRANSITION` | De huidige status van de reservering laat deze `action` niet toe |
+| 400 | `CANCELLATION_DEADLINE_PASSED` | De annuleringstermijn van het restaurant is verstreken |
+| 400 | `IDEMPOTENCY_KEY_REUSED` | Deze `Idempotency-Key` werd al gebruikt voor een andere request |
+| 400 | `API_KEY_LIMIT_REACHED` | U hebt al het maximumaantal API-sleutels (5) |
+| 400 | `API_KEY_IN_USE` | Verwijdering van de API-sleutel die de request verstuurt |
+| 401 | `AUTHENTICATION_FAILED` | Ongeldige inloggegevens |
+| 401 | `PARTNER_DISABLED` | Uw partneraccount is uitgeschakeld |
+| 403 | `RESTAURANT_ACCESS_DENIED` | Het restaurant heeft geen toegang gegeven |
+| 403 | `SCOPE_MISSING` | Uw API-sleutel mist de vereiste scope |
+| 403 | `MODULE_DISABLED` | Het restaurant heeft de module uitgeschakeld |
+| 403 | `NOT_RESERVATION_OWNER` | De reservering hoort bij een ander kanaal |
+| 403 | `API_KEY_READ_ONLY` | Schrijfrequest met een alleen-lezentoken |
+| 403 | `PERMISSION_DENIED` | Andere weigering van toegang |
+| 404 | `NOT_FOUND` | Onbekende resource, of restaurant niet aan u gekoppeld |
+| 405 | `METHOD_NOT_ALLOWED` | HTTP-methode niet ondersteund |
+| 406 | `NOT_ACCEPTABLE` | Header `Accept` niet ondersteund |
+| 409 | `WEBHOOK_DISABLED` | Nieuwe poging van een mislukte request terwijl de webhook of uw account uitgeschakeld is |
+| 409 | `IDEMPOTENCY_KEY_IN_PROGRESS` | Een request met deze `Idempotency-Key` loopt nog |
+| 413 | `PAYLOAD_TOO_LARGE` | Request-body groter dan 64 kB |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | Request-body is geen JSON (`Content-Type: application/json`) |
+| 429 | `RATE_LIMITED` | Te veel requests |
+| 500 | `INTERNAL_ERROR` | Serverfout |
+
+Er kunnen nieuwe codes bijkomen. Behandel onbekende codes volgens hun HTTP-status.

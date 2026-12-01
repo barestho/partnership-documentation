@@ -1,0 +1,110 @@
+---
+title: 📅 Lire les disponibilités
+---
+import { Aside, Code } from '@astrojs/starlight/components';
+import availabilitiesRequest from '../../../../snippets/read-availabilities/availabilities-request.http?raw';
+import slotsRequest from '../../../../snippets/read-availabilities/slots-request.http?raw';
+import slotsResponse from '../../../../snippets/read-availabilities/slots-response.json?raw';
+import availabilityObject from '../../../../snippets/read-availabilities/availability-object.json?raw';
+import bestTablesRequest from '../../../../snippets/read-availabilities/best-tables-request.http?raw';
+
+Pour afficher les bons créneaux à vos utilisateurs, vous devez comprendre comment Barestho structure ses disponibilités. Les données reflètent la capacité réelle, en temps réel, de chaque **zone** de l'établissement.
+
+Lire les disponibilités demande le scope `availabilities:read` et le module `RESERVATIONS` du restaurant. Sinon, l'API répond `403` avec le code `SCOPE_MISSING` ou `MODULE_DISABLED`.
+
+<Code code={availabilitiesRequest} lang="http" />
+
+Une requête couvre au maximum **31 jours** entre `from_datetime` et `to_datetime`. Une période plus longue renvoie `400 VALIDATION_ERROR` : découpez-la en plusieurs requêtes.
+
+## Créneaux réservables
+
+Pour savoir quand un groupe peut réserver, demandez les créneaux réservables. Barestho applique toutes les règles pour vous :
+
+<Code code={slotsRequest} lang="http" />
+
+<Code code={slotsResponse} lang="json" />
+
+- Un créneau est listé quand il peut être réservé maintenant : shift actif, aucune limite de réservation atteinte, `last_bookable_at` pas dépassé, et une table libre pour le groupe **sans prépaiement**.
+- Les créneaux sont triés par `start_time`, en UTC. Envoyez `start_time` tel quel pour créer la réservation.
+- `zone_ids` liste les zones publiques avec une table libre, utilisables comme `zone_id`. Quand la liste est vide, créez la réservation sans `zone_id` : Barestho choisit les tables.
+- `party_size` va de 1 à 999. Même scope et même module que ci-dessous.
+
+La suite de ce guide décrit le format détaillé, pour un calendrier ou une vue par zone.
+
+## Disponibilités détaillées
+
+<Aside type="caution">
+Tout est en **UTC**. Les jours sont des dates UTC, et chaque heure est un `timestamp` Unix. Pour afficher les jours et heures locaux, convertissez avec le `timezone` du restaurant (voir l'objet restaurant). Un shift tard le soir peut être listé sous le jour UTC suivant.
+</Aside>
+
+### Structure des données
+
+Les disponibilités suivent une hiérarchie du haut vers le bas : 
+**Date** → **Shifts** → **Zones** → **Capacité par taille de groupe**.
+
+---
+
+### Comprendre l'objet `availability`
+
+L'objet `availability` représente la répartition des places libres entre les différentes zones du restaurant (par exemple : salle principale, terrasse, étage).
+
+<Code code={availabilityObject} lang="json" />
+
+### Points clés à retenir
+* **Clés de premier niveau (`"1"`, `"2"`)** : correspondent aux identifiants uniques des zones du restaurant. Obtenez leurs noms avec `GET /api/v1/partnership/restaurants/:restaurant_id/zones/`. Toutes les zones sont listées, publiques ou non : pour réserver une zone précise avec `zone_id`, choisissez une zone dont `is_public` vaut `true`. Une zone non publique est refusée comme `zone_id` (`400 VALIDATION_ERROR`).
+* **Clé `"0"`** : quand le restaurant a moins de deux zones publiques, les zones ne sont pas détaillées : `"0"` additionne les tables libres de toutes les zones. Créez la réservation sans `zone_id`.
+* **Clés de second niveau (`"2"`, `"4"`)** : représentent le nombre de personnes (taille du groupe). Une taille de groupe qui demande un prépaiement n'est pas listée : l'API ne peut pas prendre de paiements.
+* **Valeurs (`6`, `4`)** : représentent le nombre de tables ou de places restantes pour cette configuration précise.
+
+---
+
+### Indicateurs de disponibilité
+
+Pour construire une interface fiable, basez-vous sur ces indicateurs :
+
+* **`has_some_availability_left`** : un contrôle rapide. S'il vaut `false`, inutile de parcourir le détail des zones pour ce créneau.
+* **`limit_reached`** : indique que le restaurant a atteint son quota maximum de réservations pour ce shift, même s'il reste physiquement de la place dans une zone.
+* **`last_bookable_sec`** : timestamp Unix limite. Après cette heure, masquez le créneau dans votre interface (gestion du « cut-off » de dernière minute).
+
+---
+
+### Logique d'affichage recommandée
+
+Pour une intégration fluide, nous suggérons la logique suivante :
+
+1.  **Choix du créneau** : parcourez les `shifts` et convertissez chaque `timestamp` dans le `timezone` du restaurant (par exemple, `1778605200` correspond à 19:00 en `Europe/Brussels`).
+2.  **Filtre par taille de groupe** : 
+    * Si votre utilisateur cherche une table pour **4 personnes**, vérifiez que la valeur de la clé `"4"` est **supérieure à 0** dans au moins une zone de l'objet `availability`. Une clé peut être présente avec `0` : plus aucune table pour cette taille de groupe.
+    * Additionnez les valeurs pour afficher la disponibilité totale, ou séparez par zone si vous laissez l'utilisateur choisir où il s'installe.
+3.  **Contrôle de l'heure** : vérifiez que l'heure actuelle est avant `last_bookable_sec`.
+4.  **Affichage** : affichez le bouton de réservation seulement si au moins une zone peut accueillir la taille de groupe demandée.
+
+<Aside type="caution">
+**Changements incompatibles :** avec moins de deux zones publiques, les zones sont additionnées sous `"0"` au lieu d'être listées par id. Les tailles de groupe qui demandent un prépaiement ne sont plus listées (elles étaient refusées à la création avec `PAYMENT_REQUIRED`).
+</Aside>
+
+<Aside type="note">
+Si une zone n'apparaît pas dans l'objet pour un créneau donné, elle est soit complète, soit fermée pour ce shift précis.
+</Aside>
+
+<Aside type="tip">
+**Optimisation :** vous n'avez pas à gérer la logique d'« assemblage de tables ». L'API Barestho Partnership calcule déjà si une table de 4 peut être formée et donne directement le résultat final dans le dictionnaire.
+</Aside>
+
+---
+
+## Trouver les meilleures tables
+
+Pour savoir quelles tables Barestho donnerait à une réservation, demandez les meilleures tables d'un créneau. Cela demande le scope `tables:read` et le module `RESERVATIONS` du restaurant.
+
+<Code code={bestTablesRequest} lang="http" />
+
+| Paramètre | Obligatoire | Contenu |
+|---|---|---|
+| `start_time` | Oui | Début du créneau |
+| `guests` | Oui | Nombre de convives, de 1 à 999 |
+| `duration` | Oui | Durée, par exemple `02:00:00`. Plus de 0 et 12 heures maximum |
+| `zone_id` | Non | Garder seulement les tables de cette zone |
+| `greedy` | Non | Partenaires `CLIENT` uniquement. `true` ignore les shifts du restaurant : toute heure de la journée est ouverte, sans limite de réservation ni délai minimum de réservation |
+
+La réponse est une liste de tables, avec les mêmes champs que la liste des tables. C'est l'attribution utilisée quand vous créez une réservation sans `tables`. Une liste vide signifie qu'aucune table n'est libre. La liste n'est pas paginée.

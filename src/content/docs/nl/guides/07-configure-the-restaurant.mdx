@@ -1,0 +1,223 @@
+---
+title: ⚙️ Het restaurant configureren
+---
+import { Aside, Code } from '@astrojs/starlight/components';
+import specialOptionCategoriesRoutes from '../../../../snippets/configure-the-restaurant/special-option-categories-routes.txt?raw';
+import specialOptionCategory from '../../../../snippets/configure-the-restaurant/special-option-category.json?raw';
+import specialOptionsRoutes from '../../../../snippets/configure-the-restaurant/special-options-routes.txt?raw';
+import specialOption from '../../../../snippets/configure-the-restaurant/special-option.json?raw';
+import reservationSpecialOptions from '../../../../snippets/configure-the-restaurant/reservation-special-options.json?raw';
+import openingHoursRoutes from '../../../../snippets/configure-the-restaurant/opening-hours-routes.txt?raw';
+import openingHour from '../../../../snippets/configure-the-restaurant/opening-hour.json?raw';
+import closedDaysRoutes from '../../../../snippets/configure-the-restaurant/closed-days-routes.txt?raw';
+import closedDay from '../../../../snippets/configure-the-restaurant/closed-day.json?raw';
+import shiftsRoutes from '../../../../snippets/configure-the-restaurant/shifts-routes.txt?raw';
+import shift from '../../../../snippets/configure-the-restaurant/shift.json?raw';
+import createShift from '../../../../snippets/configure-the-restaurant/create-shift.json?raw';
+import shiftExceptionClosed from '../../../../snippets/configure-the-restaurant/shift-exception-closed.json?raw';
+import shiftSpecialOpening from '../../../../snippets/configure-the-restaurant/shift-special-opening.json?raw';
+
+Elke toegang die het restaurant verleent, laat u toe zijn configuratie te **lezen**, zonder scope. Om ze te **wijzigen**, hebt u een API-sleutel nodig met de scope `restaurant:manage`, in lezen en schrijven. Zie [Rechten](/partnership-documentation/nl/guides/04-list-restaurants#rechten-scopes).
+
+## Speciale opties
+
+Speciale opties zijn de keuzes die een gast maakt bij het reserveren: allergieën, soort maaltijd, gelegenheid… Het restaurant groepeert ze in **categorieën**.
+
+### Categorieën
+
+<Code code={specialOptionCategoriesRoutes} lang="text" />
+
+<Code code={specialOptionCategory} lang="json" />
+
+| Veld | Inhoud |
+|---|---|
+| `label` | Maximaal 40 tekens. Verplicht bij het aanmaken |
+| `description` | Maximaal 255 tekens, of `null` |
+| `required` | De reserveringswidget van het restaurant vereist een keuze in deze categorie. **Niet afgedwongen bij uw reserveringen** |
+| `unique_choice` | Er kan hoogstens één optie gekozen worden in deze categorie |
+| `active` | Een inactieve categorie en haar opties kunnen niet gekozen worden |
+| `options` | De opties van de categorie, alleen-lezen. Wijzig ze met de routes hieronder |
+
+Filter de lijst met `?active=` en `?required=`, zoek met `?search=` (label), sorteer met `?ordering=id` of `label`.
+
+### Opties
+
+<Code code={specialOptionsRoutes} lang="text" />
+
+<Code code={specialOption} lang="json" />
+
+| Veld | Inhoud |
+|---|---|
+| `category_id` | Categorie van de optie. Verplicht bij het aanmaken, kan niet veranderen: om een optie te verplaatsen, maakt u een nieuwe aan |
+| `label` | Maximaal 40 tekens. Verplicht bij het aanmaken |
+| `message` | Bericht dat de gast ziet wanneer de optie gekozen wordt, maximaal 255 tekens, of `null` |
+| `active` | Een inactieve optie kan niet gekozen worden |
+
+Filter de lijst met `?category_id=` en `?active=`, zoek met `?search=` (label), sorteer met `?ordering=id`, `label` of `category`.
+
+Het aanmaken aanvaardt een header `Idempotency-Key`. Zie [Veilig opnieuw proberen](/partnership-documentation/nl/guides/05-manage-reservations#veilig-opnieuw-proberen).
+
+### Verwijdering
+
+`DELETE` antwoordt `204` en verbergt de categorie of de optie: ze verdwijnt uit de lijsten en kan niet meer gekozen worden. De reserveringen die ze kozen, houden ze, met haar label. De opties van een verwijderde categorie verdwijnen mee.
+
+Om een categorie of een optie tijdelijk te pauzeren, zet u `active` beter op `false`: ze blijft in de lijst staan en kan opnieuw geactiveerd worden.
+
+### Opties kiezen bij een reservering
+
+Stuur `special_option_ids` mee wanneer u een reservering [aanmaakt](/partnership-documentation/nl/guides/05-manage-reservations#een-reservering-aanmaken) of [wijzigt](/partnership-documentation/nl/guides/05-manage-reservations#een-reservering-wijzigen):
+
+<Code code={reservationSpecialOptions} lang="json" />
+
+- Elke optie moet actief zijn, in een actieve categorie. Anders: `400 VALIDATION_ERROR`.
+- Een categorie met `unique_choice` neemt hoogstens één optie. Anders: `400 VALIDATION_ERROR`.
+- De `required`-categorieën worden niet afgedwongen bij uw reserveringen.
+- Bij een `PATCH` vervangt de lijst de opties van de reservering. Een lege lijst verwijdert ze. Zonder `special_option_ids` veranderen ze niet.
+
+## Openingsuren
+
+De openingsuren tonen de gasten wanneer het restaurant open is. Ze worden alleen in de reserveringswidget getoond: **ze veranderen de beschikbaarheden niet**, die komen van de [shifts](#shifts) van het restaurant.
+
+<Code code={openingHoursRoutes} lang="text" />
+
+<Code code={openingHour} lang="json" />
+
+| Veld | Inhoud |
+|---|---|
+| `weekday` | Dag van de week: `0` is maandag, `6` is zondag |
+| `from_hour` | Openingstijd, `HH:MM:SS` |
+| `to_hour` | Sluitingstijd, `HH:MM:SS`. Moet na `from_hour` liggen |
+
+Een dag kan meerdere periodes hebben, bv. middag en avond. De lijst is gesorteerd op `weekday`, dan `from_hour`. Filter ze met `?weekday=`, sorteer ze met `?ordering=weekday`, `from_hour` of `id`.
+
+<Aside type="caution">
+**Lokale tijd, geen UTC.** De openingsuren herhalen zich elke week: ze staan in de lokale tijd van het restaurant (zie zijn `timezone`), anders dan de andere datums en tijden van de API. `19:00:00` blijft 19:00 in de zomer en in de winter.
+</Aside>
+
+- Een periode kan niet over middernacht gaan: `from_hour` moet vóór `to_hour` liggen. Voor 19:00 tot 01:00 maakt u `19:00:00`–`23:59:59` aan op de eerste dag en `00:00:00`–`01:00:00` op de volgende.
+- Twee periodes van dezelfde dag kunnen niet overlappen.
+- Anders: `400 VALIDATION_ERROR`, met een `message` die de overlappende periode noemt.
+- `DELETE` verwijdert de periode definitief en antwoordt `204`.
+- Het aanmaken aanvaardt een header `Idempotency-Key`.
+
+## Sluitingsdagen
+
+Sluitingsdagen zijn de uitzonderlijke sluitingen van het restaurant: vakantie, werken, privé-evenementen… Op deze dagen is geen nieuwe reservering mogelijk: de [beschikbaarheden](/partnership-documentation/nl/guides/06-read-availabilities) tonen geen tijdslot, en Google wordt ook bijgewerkt.
+
+<Code code={closedDaysRoutes} lang="text" />
+
+<Code code={closedDay} lang="json" />
+
+| Veld | Inhoud |
+|---|---|
+| `from_day` | Eerste gesloten dag, `YYYY-MM-DD`. Verplicht |
+| `to_day` | Laatste gesloten dag, inbegrepen, `YYYY-MM-DD`. Verplicht. Voor één dag zet u dezelfde waarde als `from_day` |
+
+De dagen zijn dagen van de kalender van het restaurant. De lijst is gesorteerd op `from_day`; sorteer ze met `?ordering=from_day`, `to_day` of `id`. Haal de huidige en komende sluitingen op met `?to_day__gte=<today>`; `?from_day__lte=` is ook beschikbaar.
+
+<Aside type="caution">
+Dagen sluiten annuleert de reserveringen die al op deze dagen genomen zijn niet: ze blijven bestaan. Lees ze met de filters van de [reserveringen](/partnership-documentation/nl/guides/05-manage-reservations#reserveringen-opvragen), bv. `?start_time__date__gte=2026-12-24&start_time__date__lte=2026-12-26`, en annuleer ze indien nodig.
+</Aside>
+
+- `from_day` moet vóór of op `to_day` liggen.
+- Een sluiting kan niet vóór vandaag eindigen (in de kalender van het restaurant): ze zou geen effect hebben.
+- Twee sluitingen kunnen geen dag delen: wijzig liever de bestaande.
+- Anders: `400 VALIDATION_ERROR`, met een `message` die de overlappende sluiting noemt.
+- `DELETE` verwijdert de sluiting definitief, opent de dagen opnieuw en antwoordt `204`. Een voorbije sluiting kan verwijderd worden.
+- Het aanmaken aanvaardt een header `Idempotency-Key`.
+
+## Shifts
+
+Shifts zijn de diensten van het restaurant: middag, avond… Ze bepalen **wanneer gasten kunnen reserveren**, voor hoeveel gasten, en tot wanneer. De [beschikbaarheden](/partnership-documentation/nl/guides/06-read-availabilities) komen eruit voort: een tijdstip zonder shift heeft geen tijdslot.
+
+<Code code={shiftsRoutes} lang="text" />
+
+### Soorten shifts
+
+| `kind` | Wat het is | Aangemaakt met |
+|---|---|---|
+| `WEEKLY` | Herhaalt zich elke week op zijn `weekday` | `weekday`, `from_hour`, `to_hour`, geen `date` |
+| `EXCEPTION` | Vervangt een wekelijkse shift op één `date`: andere uren, andere limieten, of gesloten die dag met `"active": false` | `date` en `replaces_shift_id` (een wekelijkse shift) |
+| `SPECIAL_OPENING` | Opent het restaurant op één `date`, zonder een wekelijkse shift te vervangen | `date`, `from_hour`, `to_hour`, geen `replaces_shift_id` |
+
+De `kind` is alleen-lezen: hij volgt uit `date` en `replaces_shift_id` bij het aanmaken, en verandert nooit.
+
+### Velden
+
+<Code code={shift} lang="json" />
+
+| Veld | Inhoud |
+|---|---|
+| `kind` | `WEEKLY`, `EXCEPTION` of `SPECIAL_OPENING`. Alleen-lezen |
+| `date` | Dag van een uitzondering of een speciale opening, `YYYY-MM-DD`. `null` voor een wekelijkse shift |
+| `replaces_shift_id` | Wekelijkse shift die een uitzondering vervangt. `null` voor de andere soorten |
+| `weekday` | `0` is maandag, `6` is zondag. Bepaald door de `date` bij een gedateerde shift |
+| `from_hour`, `to_hour` | Begin en einde van de dienst, `HH:MM:SS`, lokale tijd. `from_hour` moet vóór `to_hour` liggen |
+| `active` | Een inactieve shift neemt geen reserveringen aan. Een inactieve uitzondering sluit haar wekelijkse shift op die dag |
+| `interval` | Minuten tussen twee reserveerbare tijdstippen: `15`, `30` of `60` |
+| `min_seats`, `max_seats` | Kleinste en grootste groep die kan reserveren. `min_seats` hoogstens `max_seats` |
+| `shift_limit_active`, `shift_seats_limit` | Indien actief: hoogstens dit aantal gasten over de hele shift |
+| `interval_limit_active`, `interval_seats_limit` | Indien actief: hoogstens dit aantal gasten per reserveerbaar tijdstip |
+| `message`, `show_message` | Bericht dat de gasten zien in de reserveringswidget, maximaal 255 tekens, wanneer `show_message` `true` is |
+| `override_before_service` | De reserveringstermijn hieronder gebruiken in plaats van die van het restaurant |
+| `reservation_before_duration` | Reserveringstermijn: reserveringen sluiten zo lang vóór het tijdstip, als `HH:MM:SS` (`1 00:00:00` vanaf 24 uur) |
+| `duration_before_service` | De termijn telt vanaf het begin van de dienst, in plaats van vanaf elk reserveerbaar tijdstip |
+| `show_call_option` | De reserveringswidget stelt voor om het restaurant te bellen |
+| `show_call_option_on_limit_reached` | De reserveringswidget stelt voor om het restaurant te bellen wanneer een limiet bereikt is |
+
+<Aside type="caution">
+**Lokale tijd, geen UTC.** Net als de openingsuren staan `from_hour`, `to_hour`, `date` en `weekday` in de lokale tijd van het restaurant (zie zijn `timezone`). `created_at` en `updated_at` staan in UTC.
+</Aside>
+
+### Shifts oplijsten
+
+De lijst bevat de wekelijkse shifts en de gedateerde shifts **vanaf vandaag** (in de kalender van het restaurant). Met een datumfilter bevat ze ook de voorbije gedateerde shifts. Een shift is altijd bereikbaar via zijn `id`.
+
+| Filter | Inhoud |
+|---|---|
+| `?kind=` | `WEEKLY`, `EXCEPTION` of `SPECIAL_OPENING` |
+| `?weekday=` | Dag van de week |
+| `?active=` | `true` of `false` |
+| `?date=`, `?date__gte=`, `?date__lte=` | Dag van de gedateerde shifts, `YYYY-MM-DD` |
+
+De lijst is gesorteerd op `date`, `weekday`, dan `from_hour`: de wekelijkse shifts komen na de gedateerde. Sorteer ze met `?ordering=date`, `weekday`, `from_hour` of `id`.
+
+### Een shift aanmaken
+
+<Code code={createShift} lang="json" />
+
+Een uitzondering heeft alleen haar `date` en de shift die ze vervangt nodig: de uren, het interval en de groepsgroottes die u niet meestuurt, worden overgenomen van de vervangen shift. Om een wekelijkse shift op één dag te sluiten:
+
+<Code code={shiftExceptionClosed} lang="json" />
+
+Een speciale opening heeft haar `date` en haar uren nodig:
+
+<Code code={shiftSpecialOpening} lang="json" />
+
+De andere velden krijgen hun standaardwaarden. Het aanmaken aanvaardt een header `Idempotency-Key`.
+
+### Regels
+
+Ze antwoorden allemaal `400 VALIDATION_ERROR`, met een `message`:
+
+- `from_hour` moet vóór `to_hour` liggen: een shift kan niet over middernacht gaan. Maak in plaats daarvan één shift per dag aan.
+- `min_seats` moet kleiner dan of gelijk aan `max_seats` zijn.
+- Twee wekelijkse shifts van dezelfde dag kunnen niet overlappen.
+- Een gedateerde shift kan niet overlappen met de wekelijkse shifts van zijn dag, behalve degene die hij vervangt, noch met de andere gedateerde shifts van zijn datum. De `message` noemt de overlappende shift.
+- `replaces_shift_id` moet een wekelijkse shift zijn, en de `date` moet op zijn weekdag vallen. Een `weekday` die met een `date` meegestuurd wordt, moet ermee overeenkomen.
+- Een wekelijkse shift heeft hoogstens één uitzondering per datum.
+- Een `date` kan niet vóór vandaag liggen.
+- `replaces_shift_id` vereist een `date`.
+- De `date` en de `replaces_shift_id` van een shift kunnen niet veranderen, en een wekelijkse shift kan geen datum krijgen: maak in plaats daarvan een nieuwe shift aan.
+- De `weekday` van een wekelijkse shift met uitzonderingen kan niet veranderen: hun datums zouden niet meer kloppen.
+
+### Een shift verwijderen
+
+`DELETE` antwoordt `204`.
+
+- Een uitzondering of een speciale opening wordt verwijderd: op haar datum gelden de wekelijkse shifts opnieuw.
+- Een wekelijkse shift verdwijnt uit de lijst en neemt geen reserveringen meer aan. Als hij uitzonderingen heeft, blijven die bestaan en vervangen ze hem nog steeds op hun datums.
+
+<Aside type="note">
+De [sluitingsdagen](#sluitingsdagen) gaan voor op de shifts: geen enkele shift opent een sluitingsdag.
+</Aside>

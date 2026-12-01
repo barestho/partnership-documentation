@@ -1,0 +1,125 @@
+---
+title: 💬 Communiquer avec l'API
+---
+import { Code } from '@astrojs/starlight/components';
+import authorizationHeader from '../../../../snippets/api-communication/authorization-header.txt?raw';
+import profileRequest from '../../../../snippets/api-communication/profile-request.http?raw';
+import profileResponse from '../../../../snippets/api-communication/profile-response.json?raw';
+import errorResponse from '../../../../snippets/api-communication/error-response.json?raw';
+
+## Environnements
+
+| Environnement | URL de base | Usage |
+|---|---|---|
+| Stage | `https://public.api.stage0.barestho-stage.ovh/` | Développement et tests |
+| Production | `https://public.api.barestho.com/` | Intégration en service |
+
+:::caution[Stage d'abord]
+Passer par le stage est **obligatoire** avant toute intégration en production. Développez et testez votre intégration sur le stage. Passez en production seulement quand elle y fonctionne.
+:::
+
+Chaque environnement a ses propres identifiants (UUID partenaire et token API), fournis par l'équipe Barestho. Les identifiants du stage ne fonctionnent pas en production, et inversement.
+
+Les exemples de cette documentation utilisent l'hôte de production. Remplacez-le par l'hôte du stage pendant le développement.
+
+## Authentification
+
+L'API Barestho Partnership utilise le [**HTTP Basic Auth**](https://fr.wikipedia.org/wiki/Authentification_HTTP#M%C3%A9thode_%C2%AB_Basic_%C2%BB). Chaque requête doit envoyer vos identifiants encodés en Base64 dans le header `Authorization` :
+
+- **Nom d'utilisateur** : votre UUID partenaire
+- **Mot de passe** : votre token API
+
+<Code code={authorizationHeader} lang="http" />
+
+L'équipe Barestho fournit ces identifiants à l'activation de votre accès partenaire, un jeu par environnement (voir [Environnements](#environnements)).  
+Toute requête sans identifiants valides reçoit une réponse `401 Unauthorized`, avec le code `AUTHENTICATION_FAILED`. Un token expiré reçoit le message `Expired token, please use another one.` : utilisez une autre clé, ou [créez-en une nouvelle](/partnership-documentation/fr/guides/03-best-practices#gérer-vos-clés-api). Si votre compte partenaire est désactivé, le code est `PARTNER_DISABLED`.
+
+Après **20 authentifications échouées en 15 minutes** depuis la même adresse IP, toutes les requêtes de cette adresse reçoivent `429 RATE_LIMITED`, même avec des identifiants valides, jusqu'à la fin de la fenêtre (voir `Retry-After`). Vérifiez vos identifiants avant de réessayer.
+
+Un token API est soit en **lecture seule**, soit en **lecture et écriture**. Une requête d'écriture (`POST`, `PATCH`, `PUT`, `DELETE`) avec un token en lecture seule reçoit une réponse `403` avec le code `API_KEY_READ_ONLY`.
+
+### Exemple
+
+Lire votre profil partenaire :
+
+<Code code={profileRequest} lang="http" />
+
+**Réponse `200 OK` :**
+
+<Code code={profileResponse} lang="json" />
+
+Les restaurants voient aussi votre **logo** : dans leur liste de partenaires, et comme icône de source des réservations que vous créez. L'équipe Barestho le met en place. Envoyez-lui une image PNG ou WebP carrée, de 100 x 100 px et 500 Ko maximum. L'API ne le renvoie pas.
+
+## Dates et heures
+
+- Toutes les dates envoyées par Barestho sont en **UTC**, au format ISO 8601 avec le suffixe `Z` : `2026-05-12T18:00:00Z`. C'est valable pour les réponses, les événements de webhook et le `timestamp` des erreurs.
+- Les messages d'erreur donnent leurs dates dans le même format UTC, par exemple `on 2026-05-12T18:00:00Z`.
+- Envoyez vos dates avec un décalage horaire (`Z` ou `+02:00`).
+- Les durées utilisent partout le format `HH:MM:SS`, par exemple `02:00:00`.
+- Pour afficher l'heure locale, convertissez avec le `timezone` de l'objet restaurant.
+
+:::caution
+**Changement incompatible :** les dates étaient renvoyées dans le fuseau du serveur (`+01:00` ou `+02:00`), et les événements de webhook utilisaient d'autres formats. Comparez des instants, pas des chaînes. Les disponibilités sont groupées par date UTC et ne donnent plus `from_hour`.
+:::
+
+## Limite de requêtes
+
+L'API est limitée à **60 requêtes par minute** par partenaire, sur une fenêtre glissante. De courts pics sont permis dans cette limite. Au-delà, les requêtes reçoivent une réponse `429 Too Many Requests` avec le code `RATE_LIMITED`.
+
+Chaque réponse contient ces headers :
+
+| Header | Contenu |
+|---|---|
+| `X-RateLimit-Limit` | Requêtes permises par fenêtre |
+| `X-RateLimit-Remaining` | Requêtes restantes dans la fenêtre en cours |
+| `X-RateLimit-Reset` | Timestamp Unix auquel la plus ancienne requête comptée quitte la fenêtre |
+| `Retry-After` | Secondes à attendre (sur `429` uniquement) |
+
+Attendez `Retry-After` secondes avant de réessayer. Sinon, utilisez un backoff exponentiel.
+
+Les authentifications échouées ont leur propre limite, par adresse IP : voir [Authentification](#authentification). Ce `429` contient `Retry-After`, mais aucun header `X-RateLimit-*`.
+
+## Erreurs
+
+Toutes les erreurs ont le même format :
+
+<Code code={errorResponse} lang="json" />
+
+- `code` est **stable** : basez votre logique dessus.
+- `message` s'adresse aux humains et explique quoi faire. Il peut changer.
+- Toute erreur causée par le contenu de votre requête est une `400`. Lisez `code` pour savoir laquelle.
+- Une `409` signifie que l'état actuel d'une ressource empêche l'action.
+- `details` liste les champs invalides. `field` est un chemin (`guest.email`), ou `null` pour une erreur globale.
+- `request_id` est aussi envoyé dans le header `X-Request-Id` de **chaque** réponse. Donnez-le quand vous contactez le support.
+
+| HTTP | `code` | Quand |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Un champ manque ou est mal formé |
+| 400 | `SLOT_UNAVAILABLE` | Aucune table libre pour ce créneau |
+| 400 | `PAYMENT_REQUIRED` | Le créneau demande un prépaiement, pas encore géré par l'API |
+| 400 | `DUPLICATE_WEBHOOK_URL` | Un autre de vos webhooks utilise déjà cette `url` |
+| 400 | `WEBHOOK_LIMIT_REACHED` | Vous avez déjà le nombre maximum de webhooks (10) |
+| 400 | `INVALID_STATUS_TRANSITION` | Le statut actuel de la réservation ne permet pas cette `action` |
+| 400 | `CANCELLATION_DEADLINE_PASSED` | Le délai d'annulation du restaurant est dépassé |
+| 400 | `IDEMPOTENCY_KEY_REUSED` | Cette `Idempotency-Key` a déjà servi pour une autre requête |
+| 400 | `API_KEY_LIMIT_REACHED` | Vous avez déjà le nombre maximum de clés API (5) |
+| 400 | `API_KEY_IN_USE` | Suppression de la clé API qui envoie la requête |
+| 401 | `AUTHENTICATION_FAILED` | Identifiants invalides |
+| 401 | `PARTNER_DISABLED` | Votre compte partenaire est désactivé |
+| 403 | `RESTAURANT_ACCESS_DENIED` | Le restaurant n'a pas donné son accès |
+| 403 | `SCOPE_MISSING` | Votre clé API n'a pas le scope requis |
+| 403 | `MODULE_DISABLED` | Le restaurant a désactivé le module |
+| 403 | `NOT_RESERVATION_OWNER` | La réservation appartient à un autre canal |
+| 403 | `API_KEY_READ_ONLY` | Requête d'écriture avec un token en lecture seule |
+| 403 | `PERMISSION_DENIED` | Autre refus d'accès |
+| 404 | `NOT_FOUND` | Ressource inconnue, ou restaurant non lié à vous |
+| 405 | `METHOD_NOT_ALLOWED` | Méthode HTTP non gérée |
+| 406 | `NOT_ACCEPTABLE` | Header `Accept` non géré |
+| 409 | `WEBHOOK_DISABLED` | Nouvel essai d'une requête échouée alors que le webhook ou votre compte est désactivé |
+| 409 | `IDEMPOTENCY_KEY_IN_PROGRESS` | Une requête avec cette `Idempotency-Key` est encore en cours |
+| 413 | `PAYLOAD_TOO_LARGE` | Corps de requête de plus de 64 Ko |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | Le corps de requête n'est pas du JSON (`Content-Type: application/json`) |
+| 429 | `RATE_LIMITED` | Trop de requêtes |
+| 500 | `INTERNAL_ERROR` | Erreur serveur |
+
+De nouveaux codes peuvent être ajoutés. Traitez les codes inconnus selon leur statut HTTP.

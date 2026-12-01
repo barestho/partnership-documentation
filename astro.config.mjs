@@ -13,8 +13,8 @@ export default defineConfig({
 			favicon: './public/favicon.ico',
 			title: {
 				en: 'Barestho Partnership',
-				// fr: 'Partenariat Barestho',
-				// nl: 'Partnerschap Barestho',
+				fr: 'Partenariat Barestho',
+				nl: 'Partnerschap Barestho',
 			},
 			logo: {
 				light: "./src/assets/logo-light.svg",
@@ -44,9 +44,9 @@ export default defineConfig({
 			],
 			sidebar: [
 				{
-					label: "Accueil",
+					label: "Home",
 					translations: {
-						en: "Home",
+						fr: "Accueil",
 						nl: "Home",
 					},
 					link: "/"
@@ -54,7 +54,7 @@ export default defineConfig({
 				{
 					label: 'Guides',
 					translations: {
-						en: "Guides",
+						fr: "Guides",
 						nl: "Gidsen",
 					},
 					items: [{ autogenerate: { "directory": "guides" } }]
@@ -69,14 +69,14 @@ export default defineConfig({
 					label: "English",
 					lang: "en",
 				},
-				// fr: {
-				// 	label: "Français",
-				// 	lang: "fr",
-				// },
-				// nl: {
-				// 	label: "Nederlands",
-				// 	lang: "nl",
-				// }
+				fr: {
+					label: "Français",
+					lang: "fr",
+				},
+				nl: {
+					label: "Nederlands",
+					lang: "nl",
+				},
 			}
 		}),
 	],

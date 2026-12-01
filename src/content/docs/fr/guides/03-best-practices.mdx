@@ -1,0 +1,92 @@
+---
+title: 🛡️ Bonnes pratiques de sécurité
+---
+import { Aside, Code } from '@astrojs/starlight/components';
+import createApiKeyRequest from '../../../../snippets/best-practices/create-api-key-request.http?raw';
+import createApiKeyResponse from '../../../../snippets/best-practices/create-api-key-response.json?raw';
+
+## Sécurité des identifiants
+
+### Clé API
+
+Votre token API est envoyé en clair avec chaque requête, dans le header `Authorization`. Traitez-le avec le même soin qu'un mot de passe.
+
+**Recommandations :**
+- Ne le commitez jamais dans un système de gestion de versions (Git ou autre)
+- Stockez-le dans une variable d'environnement ou un gestionnaire de secrets (Vault, AWS Secrets Manager, etc.)
+- Ne l'exposez jamais côté client (navigateur, application mobile)
+
+<Aside type="note">
+Barestho ne stocke pas vos tokens en clair : ils sont hachés de notre côté. En cas de perte, il est impossible de les récupérer. [Générez un nouveau token](#gérer-vos-clés-api) pour la clé, ou contactez l'équipe Barestho.
+</Aside>
+
+<Aside type="tip">
+Vous pouvez avoir **plusieurs clés API** en même temps. Cela permet par exemple une rotation sans interruption de service.
+</Aside>
+
+Un token peut avoir une date d'expiration. Un token expiré reçoit `401 AUTHENTICATION_FAILED` avec le message `Expired token, please use another one.` : faites la rotation avant l'expiration.
+
+Ne réessayez pas une requête qui a échoué avec `401` : corrigez d'abord les identifiants. Après 20 authentifications échouées en 15 minutes, toutes les requêtes de votre adresse IP reçoivent `429 RATE_LIMITED` jusqu'à la fin de la fenêtre, même avec des identifiants valides (voir [Authentification](/partnership-documentation/fr/guides/01-api-communication#authentification)).
+
+### Gérer vos clés API
+
+Vous gérez vous-même vos clés API, avec une clé en lecture et écriture qui a le scope `partner:api-keys:manage`. Toute autre clé reçoit `403` (`SCOPE_MISSING` ou `API_KEY_READ_ONLY`).
+
+| Endpoint | Action |
+|---|---|
+| `GET /api/v1/partnership/api-keys/current/` | Lire la clé de la requête. Toute clé le peut, même en lecture seule, sans scope |
+| `GET /api/v1/partnership/api-keys/` | Lister vos clés (`limit`, `offset`) |
+| `POST /api/v1/partnership/api-keys/` | Créer une clé : `name`, `scopes`, `expires_at` |
+| `GET /api/v1/partnership/api-keys/:uuid/` | Lire une clé |
+| `PATCH /api/v1/partnership/api-keys/:uuid/` | Modifier `name`, `scopes` ou `expires_at` |
+| `DELETE /api/v1/partnership/api-keys/:uuid/` | Supprimer une clé |
+| `POST /api/v1/partnership/api-keys/:uuid/token/?action=generate` | Remplacer le token d'une clé |
+
+**Donnez à chaque clé uniquement les scopes dont elle a besoin.** Une clé pour un widget de réservation n'a pas besoin de `reservations:manage`. Une clé peut seulement utiliser les scopes que possèdent à la fois votre compte partenaire et la clé elle-même (voir [Permissions](/partnership-documentation/fr/guides/04-list-restaurants#permissions-scopes)).
+
+<Code code={createApiKeyRequest} lang="http" />
+
+**Réponse `201 Created` :**
+
+<Code code={createApiKeyResponse} lang="json" />
+
+Le `token` n'est renvoyé qu'une fois, à la création et sur `?action=generate` : stockez-le tout de suite. Le nouveau token remplace l'ancien immédiatement.
+
+Règles :
+- Une clé créée est toujours en lecture et écriture.
+- `scopes` à `null`, ou absent, donne à la nouvelle clé les scopes de la clé qui envoie la requête.
+- En modification, `scopes` à `null` donne à la clé les scopes de la clé qui envoie la requête. S'il est absent, les scopes ne changent pas.
+- Une clé n'accorde que les scopes qu'elle a elle-même, et ne gère (modification, suppression, nouveau token) que les clés dont elle a les scopes. Sinon : `400 VALIDATION_ERROR`.
+- `expires_at` doit être dans le futur. `null` : la clé n'expire jamais.
+- Vous avez au maximum 5 clés : `400 API_KEY_LIMIT_REACHED`.
+- Une clé ne peut pas se supprimer elle-même : `400 API_KEY_IN_USE`. Elle peut remplacer son propre token.
+
+<Aside type="tip">
+Pour faire la rotation d'une clé sans interruption de service : créez une nouvelle clé, déployez son token, puis supprimez l'ancienne clé.
+</Aside>
+
+---
+
+### Token de webhook
+
+Le `auth_token` généré par Barestho à la création d'un webhook sert à vérifier l'authenticité des requêtes reçues.
+
+**Recommandations :**
+- Stockez-le de façon sécurisée, comme votre clé API
+
+<Aside type="note">
+Barestho chiffre les tokens de webhook au repos.
+</Aside>
+
+---
+
+## Fiabilité
+
+Les réseaux tombent en panne et des événements peuvent être manqués. Ces habitudes gardent vos données justes :
+
+- **Réessayez les écritures sans risque.** Envoyez un header `Idempotency-Key` (un nouvel UUID par opération) avec la création et les modifications de réservation, actions de statut comprises. Un nouvel essai avec la même clé renvoie la première réponse, au lieu de créer un doublon ou d'échouer sur une action déjà appliquée. Voir [Réessayer sans risque](/partnership-documentation/fr/guides/05-manage-reservations#réessayer-sans-risque).
+- **Réservez à partir des créneaux réservables.** `GET /availabilities/slots/` liste seulement les créneaux réservables maintenant pour votre taille de groupe. Voir [Créneaux réservables](/partnership-documentation/fr/guides/06-read-availabilities#créneaux-réservables).
+- **Rattrapez le retard avec une synchronisation incrémentale.** Les webhooks peuvent arriver en retard, en double ou dans le désordre. Lisez les réservations modifiées depuis votre dernière synchronisation avec `updated_at__gte`. Voir [Synchronisation incrémentale](/partnership-documentation/fr/guides/05-manage-reservations#synchronisation-incrémentale).
+- **Dédoublonnez les événements de webhook** avec `X-Webhook-Request-Id`, et ignorez un événement plus ancien que le `updated_at` que vous avez. Voir [Livraison et nouveaux essais](/partnership-documentation/fr/guides/02-creating-webhooks#livraison-et-nouveaux-essais).
+- **Respectez la limite de requêtes.** Sur `429`, attendez `Retry-After` secondes. Voir [Limite de requêtes](/partnership-documentation/fr/guides/01-api-communication#limite-de-requêtes).
+- **Envoyez les dates avec un fuseau horaire** (`Z` ou `+02:00`). Les filtres refusent une date et heure sans fuseau.

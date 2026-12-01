@@ -1,0 +1,223 @@
+---
+title: ⚙️ Configurer le restaurant
+---
+import { Aside, Code } from '@astrojs/starlight/components';
+import specialOptionCategoriesRoutes from '../../../../snippets/configure-the-restaurant/special-option-categories-routes.txt?raw';
+import specialOptionCategory from '../../../../snippets/configure-the-restaurant/special-option-category.json?raw';
+import specialOptionsRoutes from '../../../../snippets/configure-the-restaurant/special-options-routes.txt?raw';
+import specialOption from '../../../../snippets/configure-the-restaurant/special-option.json?raw';
+import reservationSpecialOptions from '../../../../snippets/configure-the-restaurant/reservation-special-options.json?raw';
+import openingHoursRoutes from '../../../../snippets/configure-the-restaurant/opening-hours-routes.txt?raw';
+import openingHour from '../../../../snippets/configure-the-restaurant/opening-hour.json?raw';
+import closedDaysRoutes from '../../../../snippets/configure-the-restaurant/closed-days-routes.txt?raw';
+import closedDay from '../../../../snippets/configure-the-restaurant/closed-day.json?raw';
+import shiftsRoutes from '../../../../snippets/configure-the-restaurant/shifts-routes.txt?raw';
+import shift from '../../../../snippets/configure-the-restaurant/shift.json?raw';
+import createShift from '../../../../snippets/configure-the-restaurant/create-shift.json?raw';
+import shiftExceptionClosed from '../../../../snippets/configure-the-restaurant/shift-exception-closed.json?raw';
+import shiftSpecialOpening from '../../../../snippets/configure-the-restaurant/shift-special-opening.json?raw';
+
+Tout accès accordé par le restaurant vous permet de **lire** sa configuration, sans aucun scope. Pour la **modifier**, il faut une clé API avec le scope `restaurant:manage`, en lecture et écriture. Voir [Permissions](/partnership-documentation/fr/guides/04-list-restaurants#permissions-scopes).
+
+## Options spéciales
+
+Les options spéciales sont les choix que fait un client quand il réserve : allergies, type de repas, occasion… Le restaurant les regroupe en **catégories**.
+
+### Catégories
+
+<Code code={specialOptionCategoriesRoutes} lang="text" />
+
+<Code code={specialOptionCategory} lang="json" />
+
+| Champ | Contenu |
+|---|---|
+| `label` | Jusqu'à 40 caractères. Obligatoire à la création |
+| `description` | Jusqu'à 255 caractères, ou `null` |
+| `required` | Le widget de réservation du restaurant exige un choix dans cette catégorie. **Non appliqué à vos réservations** |
+| `unique_choice` | Une option au plus peut être choisie dans cette catégorie |
+| `active` | Une catégorie inactive et ses options ne peuvent pas être choisies |
+| `options` | Les options de la catégorie, en lecture seule. Modifiez-les avec les routes ci-dessous |
+
+Filtrez la liste avec `?active=` et `?required=`, cherchez avec `?search=` (libellé), triez avec `?ordering=id` ou `label`.
+
+### Options
+
+<Code code={specialOptionsRoutes} lang="text" />
+
+<Code code={specialOption} lang="json" />
+
+| Champ | Contenu |
+|---|---|
+| `category_id` | Catégorie de l'option. Obligatoire à la création, il ne peut pas changer : pour déplacer une option, créez-en une nouvelle |
+| `label` | Jusqu'à 40 caractères. Obligatoire à la création |
+| `message` | Message affiché au client quand l'option est choisie, jusqu'à 255 caractères, ou `null` |
+| `active` | Une option inactive ne peut pas être choisie |
+
+Filtrez la liste avec `?category_id=` et `?active=`, cherchez avec `?search=` (libellé), triez avec `?ordering=id`, `label` ou `category`.
+
+Les créations acceptent un header `Idempotency-Key`. Voir [Réessayer sans risque](/partnership-documentation/fr/guides/05-manage-reservations#réessayer-sans-risque).
+
+### Suppression
+
+`DELETE` répond `204` et masque la catégorie ou l'option : elle disparaît des listes et ne peut plus être choisie. Les réservations qui l'ont choisie la gardent, avec son libellé. Les options d'une catégorie supprimée disparaissent avec elle.
+
+Pour suspendre une catégorie ou une option pendant un temps, mettez plutôt `active` à `false` : elle reste listée et peut être réactivée.
+
+### Choisir des options sur une réservation
+
+Envoyez `special_option_ids` quand vous [créez](/partnership-documentation/fr/guides/05-manage-reservations#créer-une-réservation) ou [modifiez](/partnership-documentation/fr/guides/05-manage-reservations#modifier-une-réservation) une réservation :
+
+<Code code={reservationSpecialOptions} lang="json" />
+
+- Chaque option doit être active, dans une catégorie active. Sinon : `400 VALIDATION_ERROR`.
+- Une catégorie avec `unique_choice` accepte une option au plus. Sinon : `400 VALIDATION_ERROR`.
+- Les catégories `required` ne sont pas appliquées à vos réservations.
+- Sur un `PATCH`, la liste remplace les options de la réservation. Une liste vide les retire. Sans `special_option_ids`, elles ne changent pas.
+
+## Horaires d'ouverture
+
+Les horaires d'ouverture indiquent aux clients quand le restaurant est ouvert. Ils sont affichés uniquement dans le widget de réservation : **ils ne modifient pas les disponibilités**, qui viennent des [shifts](#shifts) du restaurant.
+
+<Code code={openingHoursRoutes} lang="text" />
+
+<Code code={openingHour} lang="json" />
+
+| Champ | Contenu |
+|---|---|
+| `weekday` | Jour de la semaine : `0` est lundi, `6` est dimanche |
+| `from_hour` | Heure d'ouverture, `HH:MM:SS` |
+| `to_hour` | Heure de fermeture, `HH:MM:SS`. Doit être après `from_hour` |
+
+Un jour peut avoir plusieurs plages, par exemple midi et soir. La liste est triée par `weekday`, puis `from_hour`. Filtrez-la avec `?weekday=`, triez-la avec `?ordering=weekday`, `from_hour` ou `id`.
+
+<Aside type="caution">
+**Heure locale, pas UTC.** Les horaires d'ouverture se répètent chaque semaine : ils sont dans l'heure locale du restaurant (voir son `timezone`), contrairement aux autres dates et heures de l'API. `19:00:00` reste 19h00 en été comme en hiver.
+</Aside>
+
+- Une plage ne peut pas dépasser minuit : `from_hour` doit être avant `to_hour`. Pour 19h00 à 01h00, créez `19:00:00`–`23:59:59` le premier jour et `00:00:00`–`01:00:00` le jour suivant.
+- Deux plages du même jour ne peuvent pas se chevaucher.
+- Sinon : `400 VALIDATION_ERROR`, avec un `message` qui nomme la plage en conflit.
+- `DELETE` supprime la plage définitivement et répond `204`.
+- Les créations acceptent un header `Idempotency-Key`.
+
+## Jours de fermeture
+
+Les jours de fermeture sont les fermetures exceptionnelles du restaurant : vacances, travaux, événements privés… Aucune nouvelle réservation n'est possible ces jours-là : les [disponibilités](/partnership-documentation/fr/guides/06-read-availabilities) ne listent aucun créneau, et Google est aussi mis à jour.
+
+<Code code={closedDaysRoutes} lang="text" />
+
+<Code code={closedDay} lang="json" />
+
+| Champ | Contenu |
+|---|---|
+| `from_day` | Premier jour fermé, `YYYY-MM-DD`. Obligatoire |
+| `to_day` | Dernier jour fermé, inclus, `YYYY-MM-DD`. Obligatoire. Pour un seul jour, mettez la même valeur que `from_day` |
+
+Les jours sont des jours du calendrier du restaurant. La liste est triée par `from_day` ; triez-la avec `?ordering=from_day`, `to_day` ou `id`. Obtenez les fermetures en cours et à venir avec `?to_day__gte=<today>` ; `?from_day__lte=` est aussi disponible.
+
+<Aside type="caution">
+Fermer des jours n'annule pas les réservations déjà prises ces jours-là : elles restent. Lisez-les avec les filtres des [réservations](/partnership-documentation/fr/guides/05-manage-reservations#lister-les-réservations), par exemple `?start_time__date__gte=2026-12-24&start_time__date__lte=2026-12-26`, et annulez-les si besoin.
+</Aside>
+
+- `from_day` doit être avant `to_day`, ou le même jour.
+- Une fermeture ne peut pas se terminer avant aujourd'hui (dans le calendrier du restaurant) : elle n'aurait aucun effet.
+- Deux fermetures ne peuvent pas partager un jour : modifiez plutôt celle qui existe.
+- Sinon : `400 VALIDATION_ERROR`, avec un `message` qui nomme la fermeture en conflit.
+- `DELETE` supprime la fermeture définitivement, rouvre les jours et répond `204`. Une fermeture passée peut être supprimée.
+- Les créations acceptent un header `Idempotency-Key`.
+
+## Shifts
+
+Les shifts sont les moments d'accueil du restaurant : midi, soir… Ils fixent **quand les clients peuvent réserver**, pour combien de personnes, et jusqu'à quand. Les [disponibilités](/partnership-documentation/fr/guides/06-read-availabilities) en découlent : une heure sans shift n'a aucun créneau.
+
+<Code code={shiftsRoutes} lang="text" />
+
+### Types de shifts
+
+| `kind` | Ce que c'est | Créé avec |
+|---|---|---|
+| `WEEKLY` | Se répète chaque semaine sur son `weekday` | `weekday`, `from_hour`, `to_hour`, sans `date` |
+| `EXCEPTION` | Remplace un shift hebdomadaire à une `date` : autres horaires, autres limites, ou fermé ce jour-là avec `"active": false` | `date` et `replaces_shift_id` (un shift hebdomadaire) |
+| `SPECIAL_OPENING` | Ouvre le restaurant à une `date`, sans remplacer de shift hebdomadaire | `date`, `from_hour`, `to_hour`, sans `replaces_shift_id` |
+
+Le `kind` est en lecture seule : il découle de `date` et `replaces_shift_id` à la création, et ne change jamais.
+
+### Champs
+
+<Code code={shift} lang="json" />
+
+| Champ | Contenu |
+|---|---|
+| `kind` | `WEEKLY`, `EXCEPTION` ou `SPECIAL_OPENING`. En lecture seule |
+| `date` | Jour d'une exception ou d'une ouverture spéciale, `YYYY-MM-DD`. `null` pour un shift hebdomadaire |
+| `replaces_shift_id` | Shift hebdomadaire qu'une exception remplace. `null` pour les autres types |
+| `weekday` | `0` est lundi, `6` est dimanche. Donné par la `date` pour un shift daté |
+| `from_hour`, `to_hour` | Début et fin du shift, `HH:MM:SS`, heure locale. `from_hour` doit être avant `to_hour` |
+| `active` | Un shift inactif ne prend aucune réservation. Une exception inactive ferme son shift hebdomadaire ce jour-là |
+| `interval` | Minutes entre deux heures réservables : `15`, `30` ou `60` |
+| `min_seats`, `max_seats` | Plus petite et plus grande taille de groupe qui peut réserver. `min_seats` inférieur ou égal à `max_seats` |
+| `shift_limit_active`, `shift_seats_limit` | Si actif : au plus ce nombre de clients sur tout le shift |
+| `interval_limit_active`, `interval_seats_limit` | Si actif : au plus ce nombre de clients par heure réservable |
+| `message`, `show_message` | Message affiché aux clients dans le widget de réservation, jusqu'à 255 caractères, quand `show_message` vaut `true` |
+| `override_before_service` | Utiliser le délai de réservation ci-dessous au lieu de celui du restaurant |
+| `reservation_before_duration` | Délai de réservation : les réservations ferment ce temps avant l'heure, au format `HH:MM:SS` (`1 00:00:00` à partir de 24 heures) |
+| `duration_before_service` | Le délai compte depuis le début du shift, au lieu de chaque heure réservable |
+| `show_call_option` | Le widget de réservation propose d'appeler le restaurant |
+| `show_call_option_on_limit_reached` | Le widget de réservation propose d'appeler le restaurant quand une limite est atteinte |
+
+<Aside type="caution">
+**Heure locale, pas UTC.** Comme les horaires d'ouverture, `from_hour`, `to_hour`, `date` et `weekday` sont dans l'heure locale du restaurant (voir son `timezone`). `created_at` et `updated_at` sont en UTC.
+</Aside>
+
+### Lister les shifts
+
+La liste contient les shifts hebdomadaires et les shifts datés **à partir d'aujourd'hui** (dans le calendrier du restaurant). Avec un filtre de date, elle contient aussi les shifts datés passés. Un shift est toujours accessible par son `id`.
+
+| Filtre | Contenu |
+|---|---|
+| `?kind=` | `WEEKLY`, `EXCEPTION` ou `SPECIAL_OPENING` |
+| `?weekday=` | Jour de la semaine |
+| `?active=` | `true` ou `false` |
+| `?date=`, `?date__gte=`, `?date__lte=` | Jour des shifts datés, `YYYY-MM-DD` |
+
+La liste est triée par `date`, `weekday`, puis `from_hour` : les shifts hebdomadaires viennent après les shifts datés. Triez-la avec `?ordering=date`, `weekday`, `from_hour` ou `id`.
+
+### Créer un shift
+
+<Code code={createShift} lang="json" />
+
+Une exception n'a besoin que de sa `date` et du shift qu'elle remplace : les horaires, l'intervalle et les tailles de groupe que vous n'envoyez pas sont repris du shift remplacé. Pour fermer un shift hebdomadaire un jour donné :
+
+<Code code={shiftExceptionClosed} lang="json" />
+
+Une ouverture spéciale a besoin de sa `date` et de ses horaires :
+
+<Code code={shiftSpecialOpening} lang="json" />
+
+Les autres champs prennent leurs valeurs par défaut. Les créations acceptent un header `Idempotency-Key`.
+
+### Règles
+
+Toutes répondent `400 VALIDATION_ERROR`, avec un `message` :
+
+- `from_hour` doit être avant `to_hour` : un shift ne peut pas dépasser minuit. Créez plutôt un shift sur chaque jour.
+- `min_seats` doit être inférieur ou égal à `max_seats`.
+- Deux shifts hebdomadaires du même jour ne peuvent pas se chevaucher.
+- Un shift daté ne peut pas chevaucher les shifts hebdomadaires de son jour, sauf celui qu'il remplace, ni les autres shifts datés de sa date. Le `message` nomme le shift en conflit.
+- `replaces_shift_id` doit être un shift hebdomadaire, et la `date` doit tomber sur son jour de la semaine. Un `weekday` envoyé avec une `date` doit lui correspondre.
+- Un shift hebdomadaire a au plus une exception par date.
+- Une `date` ne peut pas être avant aujourd'hui.
+- `replaces_shift_id` nécessite une `date`.
+- La `date` et le `replaces_shift_id` d'un shift ne peuvent pas changer, et un shift hebdomadaire ne peut pas recevoir de date : créez plutôt un nouveau shift.
+- Le `weekday` d'un shift hebdomadaire qui a des exceptions ne peut pas changer : leurs dates ne correspondraient plus.
+
+### Supprimer un shift
+
+`DELETE` répond `204`.
+
+- Une exception ou une ouverture spéciale est supprimée : à sa date, les shifts hebdomadaires s'appliquent à nouveau.
+- Un shift hebdomadaire disparaît de la liste et ne prend plus de réservation. S'il a des exceptions, elles restent et continuent de le remplacer à leurs dates.
+
+<Aside type="note">
+Les [jours de fermeture](#jours-de-fermeture) l'emportent sur les shifts : aucun shift n'ouvre un jour de fermeture.
+</Aside>

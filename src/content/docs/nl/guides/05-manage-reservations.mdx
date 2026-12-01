@@ -1,0 +1,208 @@
+---
+title: "📃 Reserveringen beheren"
+---
+import { Aside, Code } from '@astrojs/starlight/components';
+import reservationsUrl from '../../../../snippets/manage-reservations/reservations-url.txt?raw';
+import listReservationsRequest from '../../../../snippets/manage-reservations/list-reservations-request.http?raw';
+import incrementalSyncRequest from '../../../../snippets/manage-reservations/incremental-sync-request.http?raw';
+import createReservationRequest from '../../../../snippets/manage-reservations/create-reservation-request.http?raw';
+import createReservationBody from '../../../../snippets/manage-reservations/create-reservation-body.json?raw';
+import idempotencyKeyRequest from '../../../../snippets/manage-reservations/idempotency-key-request.http?raw';
+import updateReservationRequest from '../../../../snippets/manage-reservations/update-reservation-request.http?raw';
+import cancelReservationRequest from '../../../../snippets/manage-reservations/cancel-reservation-request.http?raw';
+
+
+## Toegangsbereik
+
+Wat u kunt doen, hangt af van de [scopes](/partnership-documentation/nl/guides/04-list-restaurants#rechten-scopes) van uw API-sleutel:
+
+| Scope | Lezen | Schrijven (wijzigen, annuleren) |
+|---|---|---|
+| `reservations:write_own` | Uw eigen reserveringen | Uw eigen reserveringen |
+| `reservations:read_all` | Elke reservering van het restaurant, van alle kanalen (Barestho-formulier, Google, enz.) | — |
+| `reservations:manage` | — | Elke reservering van het restaurant |
+
+Schrijven naar een reservering van een ander kanaal zonder `reservations:manage` geeft `403` met de code `NOT_RESERVATION_OWNER`.
+
+Het veld `source` geeft aan van welk kanaal een reservering komt. Uw reserveringen hebben `source: "BARESTHO_PARTNER"`. U kunt de lijst filteren met `?source=...`.
+
+---
+
+## Reserveringen opvragen en aanmaken
+
+De reserveringen van een restaurant zijn bereikbaar via:
+
+<Code code={reservationsUrl} lang="text" />
+
+### Reserveringen opvragen
+
+<Code code={listReservationsRequest} lang="http" />
+
+Verborgen reserveringen worden nooit teruggegeven. Nuttige filters (queryparameters):
+
+| Filter | Voorbeeld |
+|---|---|
+| Statusmarkeringen | `?confirmed=true`, `?cancelled=false`, `?arrived=true`, `?no_show=true` |
+| Gast | `?first_name=Jane`, `?last_name__iexact=weissnat`, `?email__iexact=k@example.com` |
+| UTC-dag | `?start_time__date=2026-05-12`, `?start_time__date__gte=2026-05-01`; ook `__gt`, `__lt` en `__lte` (idem voor `created_at` en `updated_at`) |
+| Datum en tijd | `?updated_at__gte=2026-05-12T18:00:00Z`; ook `__gt`, `__lt` en `__lte` (idem voor `start_time` en `created_at`). De tijdzone is verplicht: `Z` of een tijdverschil zoals `+02:00` |
+| Kanaal | `?source=GOOGLE`, `?initiator_partner_name=Acme%20Booking` |
+| Metadata | `?metadata.booking_ref=BK-1042`: elke sleutel van `metadata`, alleen tekstwaarden |
+| Zoeken | `?search=doe`: voornaam, achternaam of e-mail van de gast, niet hoofdlettergevoelig |
+| Sorteren | `?ordering=-start_time`, meerdere velden: `?ordering=updated_at,id` |
+
+Dagen zijn UTC-dagen: `?start_time__date=2026-05-12` dekt 2026-05-12T00:00:00Z tot 2026-05-13T00:00:00Z. Onbekende queryparameters worden genegeerd: een verkeerd gespelde filter geeft elke reservering terug.
+
+<Aside type="caution">
+**Brekende wijziging:** de dagfilters (`__date…`) gebruikten de dag in Brusselse tijd. Ze gebruiken nu de UTC-dag, zoals elke datum en tijd van de API.
+</Aside>
+
+### Incrementele synchronisatie
+
+Webhooks kunnen laat of helemaal niet aankomen (zie [Levering en nieuwe pogingen](/partnership-documentation/nl/guides/02-creating-webhooks#levering-en-nieuwe-pogingen)). Om bij te werken, leest u de reserveringen die sinds uw laatste synchronisatie gewijzigd zijn:
+
+<Code code={incrementalSyncRequest} lang="http" />
+
+1. Bewaar de grootste `updated_at` die u ontving, per restaurant.
+2. Stuur die de volgende keer in `updated_at__gte`, met `ordering=updated_at,id` voor een stabiele volgorde over de pagina's heen.
+3. Lees elke pagina (`next`), en bewaar elke reservering per restaurant en `id`. Een reservering die u al hebt, met dezelfde `updated_at`, komt terug: `__gte` mist geen twee reserveringen die op hetzelfde moment gewijzigd zijn.
+
+Elke wijziging van een reservering werkt haar `updated_at` bij, wie ze ook uitvoerde: het restaurant, de klant of u.
+
+Elke reservering geeft ook:
+
+- `cake`, `stroller`, `highchair`, `reduced_mobility` en `special_options` (allergieën, soort maaltijd…): de verzoeken van de gast, alleen-lezen.
+- `initiator_partner_name`: de partner die de reservering aanmaakte, `null` voor andere kanalen.
+- `last_cancellable_at`: het laatste moment waarop een boekingskanaal ze kan annuleren (zie [Annuleringstermijn](#annuleringstermijn)).
+
+<Aside type="caution">
+Een `id` van een reservering is alleen uniek **binnen haar restaurant**: twee restaurants kunnen een reservering met dezelfde `id` hebben. Identificeer uw reserveringen met restaurant **en** `id`.
+</Aside>
+
+<Aside type="danger">
+Zet nooit gevoelige gegevens (gezondheid, betaling, wachtwoorden…) in `metadata`. Elke partner die de reservering leest, ziet ze. `metadata` is beperkt tot 4 kB als JSON (anders `400 VALIDATION_ERROR`).
+</Aside>
+
+### Een reservering aanmaken
+
+Vereist de scope `reservations:write_own` en de module `RESERVATIONS` van het restaurant.
+
+<Code code={createReservationRequest} lang="http" />
+
+<Code code={createReservationBody} lang="json" />
+
+Om speciale opties te kiezen (allergieën, soort maaltijd…), voegt u `special_option_ids` toe: zie [Opties kiezen bij een reservering](/partnership-documentation/nl/guides/07-configure-the-restaurant#opties-kiezen-bij-een-reservering).
+
+Een geslaagde aanmaak geeft `201 Created` terug met de volledige reservering. De statussen (`confirmed`, `cancelled`, `arrived`, `no_show`, hun datums en `confirmation_mode`) zijn alleen-lezen: Barestho stelt ze in. Wijzig ze met `action` (zie [Annuleren of de status wijzigen](#annuleren-of-de-status-wijzigen)).
+<Aside type="caution">
+`adults` moet tussen 1 en 999 liggen, `children` tussen 0 en 999 (anders `400 VALIDATION_ERROR`). Een reservering kan alleen aangemaakt worden als het restaurant beschikbaarheid heeft voor het gevraagde tijdslot. Zonder beschikbaarheid geeft de API `400` terug met de code `SLOT_UNAVAILABLE`. Als het tijdslot een voorafbetaling vraagt (alleen als het restaurant betalingen aanvaardt), geeft de API `400` terug met de code `PAYMENT_REQUIRED`: betalingen worden nog niet ondersteund door de API. [Reserveerbare tijdsloten](/partnership-documentation/nl/guides/06-read-availabilities#reserveerbare-tijdsloten) tonen zulke tijdslots nooit. De `message` noemt het tijdslot, bijvoorbeeld: `No table is available for 4 guests on 2026-05-12T18:00:00Z. Read the availabilities and choose another time slot.`
+</Aside>
+
+### Veilig opnieuw proberen
+
+Een netwerkfout of een timeout zegt u niet of de reservering aangemaakt is. Om opnieuw te proberen zonder ze twee keer aan te maken, stuurt u een header `Idempotency-Key`: elke unieke waarde van 1 tot 255 tekens, zoals een UUID die u voor deze reservering genereert. Dezelfde header werkt voor de wijzigingen en de statusacties (zie [Annuleren of de status wijzigen](#annuleren-of-de-status-wijzigen)).
+
+<Code code={idempotencyKeyRequest} lang="http" />
+
+- Stuur **dezelfde sleutel met dezelfde request** om opnieuw te proberen: de reservering wordt één keer aangemaakt. Een nieuwe poging na een succes geeft opnieuw het eerste antwoord terug, met de header `Idempotent-Replayed: true`.
+- Een sleutel wordt **24 uur** bewaard na een succes, voor uw partneraccount. Daarna is het een nieuwe sleutel.
+- Een mislukte request (elke fout) bewaart de sleutel niet: corrigeer de request en probeer opnieuw met dezelfde sleutel.
+- Dezelfde sleutel met een andere request (andere body of andere queryparameters) geeft `400 IDEMPOTENCY_KEY_REUSED`. Spaties en de volgorde van de sleutels in de JSON spelen geen rol.
+- Dezelfde sleutel terwijl de eerste request nog loopt, geeft `409 IDEMPOTENCY_KEY_IN_PROGRESS`. Wacht enkele seconden en probeer dan opnieuw.
+
+De header is optioneel. Zonder header maakt elke request een reservering aan.
+
+### De zone of de tafels kiezen
+
+Barestho wijst de tafels automatisch toe. U kunt dat sturen:
+
+| Optie | Wie | Effect |
+|---|---|---|
+| `zone_id` (body) | Elke partner | Wijst alleen tafels van deze zone toe. De zone moet openbaar zijn (`is_public`) |
+| `tables` (body) | `CLIENT`-partners | Wijst deze actieve tafel-id's toe, zonder enige controle van beschikbaarheid: een tafel kan dan twee reserveringen hebben |
+| `?greedy=true` | `CLIENT`-partners | Greedy-modus van de automatische toewijzing |
+
+- Stuur `zone_id` **of** `tables`, niet allebei: anders `400 VALIDATION_ERROR`.
+- Een partner die geen `CLIENT` is en `tables` of `greedy` stuurt, krijgt `400 VALIDATION_ERROR`.
+
+---
+
+## Een reservering wijzigen
+
+U kunt `start_time`, `adults`, `children`, `metadata` en `special_option_ids` (vervangt de speciale opties van de reservering) wijzigen. Stuur alleen de velden die moeten veranderen:
+
+<Code code={updateReservationRequest} lang="http" />
+
+- Een nieuw tijdslot of een nieuwe groepsgrootte wordt gecontroleerd tegen de beschikbaarheden. Geen vrije tafel: `400 SLOT_UNAVAILABLE`.
+- Een nieuw tijdslot of een nieuwe groepsgrootte dat een voorafbetaling vraagt, geeft `400 PAYMENT_REQUIRED`, zoals bij de aanmaak.
+- Een `start_time` in het verleden, of te dicht bij de minimale boekingstermijn van het restaurant, heeft geen vrije tafel: `400 SLOT_UNAVAILABLE`.
+- `adults` moet tussen 1 en 999 liggen, `children` tussen 0 en 999. Anders: `400 VALIDATION_ERROR`.
+- De annuleringstermijn geldt niet: u kunt een reservering ook daarna verplaatsen.
+- De reservering moet van een partner komen, bevestigd zijn, niet geannuleerd en niet voorbij. Anders: `400 VALIDATION_ERROR`, met de reden in `message`.
+- De status kan niet veranderen met deze request: gebruik `action` (hieronder).
+
+---
+
+## Annuleren of de status wijzigen
+
+U kunt uw eigen reserveringen annuleren met `reservations:write_own`, en elke reservering met `reservations:manage`:
+
+<Code code={cancelReservationRequest} lang="http" />
+
+<Aside type="caution">
+Zonder `reservations:manage` kunnen via deze route alleen reserveringen die u zelf aanmaakte, geannuleerd worden.
+</Aside>
+
+De andere statusacties (`confirm`, `mark_as_arrived`, `mark_as_no_show`, `reset_markers`) vereisen de scope `reservations:manage`. Een boekingskanaal kan zijn eigen reserveringen niet bevestigen: dat doet het restaurant.
+
+| `action` | Effect | Toegestaan als de reservering… is | Scope |
+|---|---|---|---|
+| `cancel` | Annuleert de reservering | Niet geannuleerd, aangekomen of no-show | `reservations:write_own` (de uwe) of `reservations:manage` |
+| `confirm` | Bevestigt de reservering | Niet geannuleerd, nog niet bevestigd | `reservations:manage` |
+| `mark_as_arrived` | Markeert de gast als aangekomen | Niet geannuleerd, aangekomen of no-show | `reservations:manage` |
+| `mark_as_no_show` | Markeert de gast als afwezig | Niet geannuleerd, aangekomen of no-show | `reservations:manage` |
+| `reset_markers` | Verwijdert de markeringen aangekomen en no-show | Aangekomen of no-show | `reservations:manage` |
+
+Met `action` wordt de body van de request genegeerd.
+
+- Een onbekende `action` geeft `400 VALIDATION_ERROR`. De `message` somt de ondersteunde acties op.
+- Een actie die de huidige status niet toelaat, geeft `400 INVALID_STATUS_TRANSITION`. De `message` geeft de huidige status, bijvoorbeeld: `This reservation cannot be cancelled. Current status: confirmed, arrived.`
+
+Een actie die u opnieuw probeert, is misschien al uitgevoerd: zonder voorzorg geeft de nieuwe poging `INVALID_STATUS_TRANSITION`. Stuur een header `Idempotency-Key` (een nieuwe per actie): een nieuwe poging met dezelfde sleutel geeft opnieuw het eerste antwoord terug, met `Idempotent-Replayed: true`. Zie [Veilig opnieuw proberen](#veilig-opnieuw-proberen).
+
+### Annuleringstermijn
+
+Een restaurant kan een annuleringstermijn instellen (bijvoorbeeld 24 uur vóór de reservering). Daarna kan een boekingskanaal niet meer annuleren: de API geeft `400 CANCELLATION_DEADLINE_PASSED`, en de gast moet contact opnemen met het restaurant.
+
+De termijn geldt niet voor de eigen tools van een restaurant (`CLIENT`-partners): die annuleren namens het restaurant.
+
+---
+
+## Webhookevents
+
+U ontvangt de events van:
+
+- de reserveringen **die u aanmaakte**;
+- **elke** reservering van het restaurant, van alle kanalen (telefoon, website, Google…), als uw partneraccount `reservations:read_all` heeft. Elk event wordt één keer verstuurd, ook als u de reservering aanmaakte.
+
+Events worden verstuurd zolang het restaurant u toegang geeft. Zodra het restaurant uw toegang intrekt, wordt geen enkel event meer verstuurd voor zijn reserveringen.
+
+| Event | Trigger |
+|---|---|
+| `RESERVATION_CREATED` | Een reservering wordt aangemaakt, via eender welk kanaal |
+| `RESERVATION_CONFIRMED` | De reservering wordt bevestigd: bij de aanmaak als het restaurant meteen bevestigt (`CONFIRMATION_MODE_SYNCHRONOUS`), of later als een wachtende reservering bevestigd wordt (door het restaurant, of met `?action=confirm`) |
+| `RESERVATION_MODIFIED` | `start_time`, `adults` of `children` is gewijzigd, door wie ook: het restaurant, de klant, of uw eigen `PATCH`. Alleen een wijziging van `metadata` stuurt geen event |
+| `RESERVATION_CANCELLED` | De reservering wordt geannuleerd, door wie ook: u, het restaurant of de klant |
+| `RESERVATION_ARRIVED` | De gast wordt gemarkeerd als aangekomen (door het restaurant, of met `?action=mark_as_arrived`) |
+| `RESERVATION_NO_SHOW` | De gast wordt gemarkeerd als afwezig (door het restaurant, of met `?action=mark_as_no_show`) |
+| `RESERVATION_MARKERS_RESET` | De markering aangekomen of no-show wordt verwijderd (door het restaurant, of met `?action=reset_markers`) |
+
+- Een reservering die meteen bij de aanmaak bevestigd wordt, stuurt `RESERVATION_CREATED` **en** `RESERVATION_CONFIRMED`. De events kunnen in eender welke volgorde aankomen: sorteer ze met `reservation.updated_at`.
+- `reservation.source` en `reservation.initiator_partner_name` onderscheiden uw eigen reserveringen van de andere kanalen.
+- Er kunnen nieuwe events bijkomen. Een webhook met `subscribed_events: null` ontvangt ze: negeer de events die u niet verwerkt, en antwoord met `2xx`.
+
+<Aside type="note">
+Met deze events houdt u de status van uw reserveringen in realtime bij, zonder de API voortdurend te pollen.
+</Aside>
+
+Mislukte leveringen worden automatisch opnieuw geprobeerd. Zie [Levering en nieuwe pogingen](/partnership-documentation/nl/guides/02-creating-webhooks#levering-en-nieuwe-pogingen).

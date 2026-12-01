@@ -1,0 +1,208 @@
+---
+title: "📃 Gérer les réservations"
+---
+import { Aside, Code } from '@astrojs/starlight/components';
+import reservationsUrl from '../../../../snippets/manage-reservations/reservations-url.txt?raw';
+import listReservationsRequest from '../../../../snippets/manage-reservations/list-reservations-request.http?raw';
+import incrementalSyncRequest from '../../../../snippets/manage-reservations/incremental-sync-request.http?raw';
+import createReservationRequest from '../../../../snippets/manage-reservations/create-reservation-request.http?raw';
+import createReservationBody from '../../../../snippets/manage-reservations/create-reservation-body.json?raw';
+import idempotencyKeyRequest from '../../../../snippets/manage-reservations/idempotency-key-request.http?raw';
+import updateReservationRequest from '../../../../snippets/manage-reservations/update-reservation-request.http?raw';
+import cancelReservationRequest from '../../../../snippets/manage-reservations/cancel-reservation-request.http?raw';
+
+
+## Portée de l'accès
+
+Ce que vous pouvez faire dépend des [scopes](/partnership-documentation/fr/guides/04-list-restaurants#permissions-scopes) de votre clé API :
+
+| Scope | Lecture | Écriture (modification, annulation) |
+|---|---|---|
+| `reservations:write_own` | Vos propres réservations | Vos propres réservations |
+| `reservations:read_all` | Toutes les réservations du restaurant, de tous les canaux (formulaire Barestho, Google, etc.) | — |
+| `reservations:manage` | — | Toutes les réservations du restaurant |
+
+Écrire sur une réservation d'un autre canal sans `reservations:manage` renvoie `403` avec le code `NOT_RESERVATION_OWNER`.
+
+Le champ `source` indique le canal d'origine d'une réservation. Vos réservations ont `source: "BARESTHO_PARTNER"`. Vous pouvez filtrer la liste avec `?source=...`.
+
+---
+
+## Lister et créer des réservations
+
+Les réservations d'un restaurant sont accessibles via :
+
+<Code code={reservationsUrl} lang="text" />
+
+### Lister les réservations
+
+<Code code={listReservationsRequest} lang="http" />
+
+Les réservations masquées ne sont jamais renvoyées. Filtres utiles (paramètres de requête) :
+
+| Filtre | Exemple |
+|---|---|
+| Marques de statut | `?confirmed=true`, `?cancelled=false`, `?arrived=true`, `?no_show=true` |
+| Client | `?first_name=Jane`, `?last_name__iexact=weissnat`, `?email__iexact=k@example.com` |
+| Jour UTC | `?start_time__date=2026-05-12`, `?start_time__date__gte=2026-05-01` ; aussi `__gt`, `__lt` et `__lte` (idem pour `created_at` et `updated_at`) |
+| Date et heure | `?updated_at__gte=2026-05-12T18:00:00Z` ; aussi `__gt`, `__lt` et `__lte` (idem pour `start_time` et `created_at`). Le fuseau horaire est obligatoire : `Z` ou un décalage comme `+02:00` |
+| Canal | `?source=GOOGLE`, `?initiator_partner_name=Acme%20Booking` |
+| Métadonnées | `?metadata.booking_ref=BK-1042` : toute clé de `metadata`, valeurs texte uniquement |
+| Recherche | `?search=doe` : prénom, nom ou e-mail du client, sans tenir compte de la casse |
+| Tri | `?ordering=-start_time`, plusieurs champs : `?ordering=updated_at,id` |
+
+Les jours sont des jours UTC : `?start_time__date=2026-05-12` couvre de 2026-05-12T00:00:00Z à 2026-05-13T00:00:00Z. Les paramètres de requête inconnus sont ignorés : un filtre mal orthographié renvoie toutes les réservations.
+
+<Aside type="caution">
+**Changement incompatible :** les filtres par jour (`__date…`) utilisaient le jour à l'heure de Bruxelles. Ils utilisent maintenant le jour UTC, comme toutes les dates et heures de l'API.
+</Aside>
+
+### Synchronisation incrémentale
+
+Les webhooks peuvent arriver en retard, ou pas du tout (voir [Livraison et nouveaux essais](/partnership-documentation/fr/guides/02-creating-webhooks#livraison-et-nouveaux-essais)). Pour rattraper le retard, lisez les réservations modifiées depuis votre dernière synchronisation :
+
+<Code code={incrementalSyncRequest} lang="http" />
+
+1. Gardez le plus grand `updated_at` reçu, par restaurant.
+2. La fois suivante, envoyez-le dans `updated_at__gte`, avec `ordering=updated_at,id` pour un ordre stable d'une page à l'autre.
+3. Lisez chaque page (`next`), et stockez chaque réservation par restaurant et `id`. Une réservation que vous avez déjà, avec le même `updated_at`, revient : `__gte` ne manque pas deux réservations modifiées au même moment.
+
+Chaque modification d'une réservation met à jour son `updated_at`, quel que soit son auteur : le restaurant, le client ou vous.
+
+Chaque réservation donne aussi :
+
+- `cake`, `stroller`, `highchair`, `reduced_mobility` et `special_options` (allergies, type de repas…) : les demandes du client, en lecture seule.
+- `initiator_partner_name` : le partenaire qui a créé la réservation, `null` pour les autres canaux.
+- `last_cancellable_at` : le dernier moment où un canal de réservation peut l'annuler (voir [Délai d'annulation](#délai-dannulation)).
+
+<Aside type="caution">
+L'`id` d'une réservation est unique **dans son restaurant** uniquement : deux restaurants peuvent avoir une réservation avec le même `id`. Identifiez vos réservations par restaurant **et** `id`.
+</Aside>
+
+<Aside type="danger">
+Ne mettez jamais de données sensibles (santé, paiement, mots de passe…) dans `metadata`. Tout partenaire qui lit la réservation les voit. `metadata` est limité à 4 Ko en JSON (sinon `400 VALIDATION_ERROR`).
+</Aside>
+
+### Créer une réservation
+
+Demande le scope `reservations:write_own` et le module `RESERVATIONS` du restaurant.
+
+<Code code={createReservationRequest} lang="http" />
+
+<Code code={createReservationBody} lang="json" />
+
+Pour choisir des options spéciales (allergies, type de repas…), ajoutez `special_option_ids` : voir [Choisir des options sur une réservation](/partnership-documentation/fr/guides/07-configure-the-restaurant#choisir-des-options-sur-une-réservation).
+
+Une création réussie renvoie `201 Created` avec la réservation complète. Les statuts (`confirmed`, `cancelled`, `arrived`, `no_show`, leurs dates et `confirmation_mode`) sont en lecture seule : Barestho les définit. Changez-les avec `action` (voir [Annuler ou changer le statut](#annuler-ou-changer-le-statut)).
+<Aside type="caution">
+`adults` doit aller de 1 à 999, `children` de 0 à 999 (sinon `400 VALIDATION_ERROR`). Une réservation ne peut être créée que si le restaurant a des disponibilités pour le créneau demandé. Sans disponibilité, l'API renvoie `400` avec le code `SLOT_UNAVAILABLE`. Si le créneau demande un prépaiement (seulement quand le restaurant accepte des paiements), l'API renvoie `400` avec le code `PAYMENT_REQUIRED` : les paiements ne sont pas encore gérés par l'API. Les [créneaux réservables](/partnership-documentation/fr/guides/06-read-availabilities#créneaux-réservables) ne listent jamais ces créneaux. Le `message` nomme le créneau, par exemple : `No table is available for 4 guests on 2026-05-12T18:00:00Z. Read the availabilities and choose another time slot.`
+</Aside>
+
+### Réessayer sans risque
+
+Une erreur réseau ou un timeout ne vous dit pas si la réservation a été créée. Pour réessayer sans la créer deux fois, envoyez un header `Idempotency-Key` : toute valeur unique de 1 à 255 caractères, comme un UUID que vous générez pour cette réservation. Le même header fonctionne pour les modifications et les actions de statut (voir [Annuler ou changer le statut](#annuler-ou-changer-le-statut)).
+
+<Code code={idempotencyKeyRequest} lang="http" />
+
+- Envoyez la **même clé avec la même requête** pour réessayer : la réservation est créée une seule fois. Un nouvel essai après un succès renvoie à nouveau la première réponse, avec le header `Idempotent-Replayed: true`.
+- Une clé est gardée **24 heures** après un succès, pour votre compte partenaire. Ensuite, c'est une nouvelle clé.
+- Une requête échouée (toute erreur) ne garde pas la clé : corrigez la requête et réessayez avec la même clé.
+- La même clé avec une autre requête (autre corps ou autres paramètres de requête) renvoie `400 IDEMPOTENCY_KEY_REUSED`. Les espaces et l'ordre des clés dans le JSON ne comptent pas.
+- La même clé pendant que la première requête tourne encore renvoie `409 IDEMPOTENCY_KEY_IN_PROGRESS`. Attendez quelques secondes, puis réessayez.
+
+Le header est facultatif. Sans lui, chaque requête crée une réservation.
+
+### Choisir la zone ou les tables
+
+Barestho attribue les tables automatiquement. Vous pouvez l'orienter :
+
+| Option | Qui | Effet |
+|---|---|---|
+| `zone_id` (corps) | Tous les partenaires | Attribue uniquement des tables de cette zone. La zone doit être publique (`is_public`) |
+| `tables` (corps) | Partenaires `CLIENT` | Attribue ces ids de tables actives, sans aucune vérification de disponibilité : une table peut alors avoir deux réservations |
+| `?greedy=true` | Partenaires `CLIENT` | Mode glouton de l'attribution automatique |
+
+- Envoyez `zone_id` **ou** `tables`, pas les deux : sinon `400 VALIDATION_ERROR`.
+- Un partenaire qui n'est pas `CLIENT` et qui envoie `tables` ou `greedy` reçoit `400 VALIDATION_ERROR`.
+
+---
+
+## Modifier une réservation
+
+Vous pouvez changer `start_time`, `adults`, `children`, `metadata` et `special_option_ids` (remplace les options spéciales de la réservation). Envoyez uniquement les champs à changer :
+
+<Code code={updateReservationRequest} lang="http" />
+
+- Un nouveau créneau ou une nouvelle taille de groupe est vérifié selon les disponibilités. Aucune table libre : `400 SLOT_UNAVAILABLE`.
+- Un nouveau créneau ou une nouvelle taille de groupe qui demande un prépaiement renvoie `400 PAYMENT_REQUIRED`, comme à la création.
+- Un `start_time` passé, ou trop proche du délai minimum de réservation du restaurant, n'a aucune table libre : `400 SLOT_UNAVAILABLE`.
+- `adults` doit aller de 1 à 999, `children` de 0 à 999. Sinon : `400 VALIDATION_ERROR`.
+- Le délai d'annulation ne s'applique pas : vous pouvez déplacer une réservation après ce délai.
+- La réservation doit venir d'un partenaire, être confirmée, non annulée et non passée. Sinon : `400 VALIDATION_ERROR`, avec la raison dans `message`.
+- Le statut ne peut pas changer avec cette requête : utilisez `action` (ci-dessous).
+
+---
+
+## Annuler ou changer le statut
+
+Vous pouvez annuler vos propres réservations avec `reservations:write_own`, et toute réservation avec `reservations:manage` :
+
+<Code code={cancelReservationRequest} lang="http" />
+
+<Aside type="caution">
+Sans `reservations:manage`, seules les réservations que vous avez créées peuvent être annulées via cette route.
+</Aside>
+
+Les autres actions de statut (`confirm`, `mark_as_arrived`, `mark_as_no_show`, `reset_markers`) demandent le scope `reservations:manage`. Un canal de réservation ne peut pas confirmer ses propres réservations : c'est le restaurant qui le fait.
+
+| `action` | Effet | Permise quand la réservation est… | Scope |
+|---|---|---|---|
+| `cancel` | Annule la réservation | Ni annulée, ni arrivée, ni absente | `reservations:write_own` (les vôtres) ou `reservations:manage` |
+| `confirm` | Confirme la réservation | Non annulée, pas encore confirmée | `reservations:manage` |
+| `mark_as_arrived` | Marque le client comme arrivé | Ni annulée, ni arrivée, ni absente | `reservations:manage` |
+| `mark_as_no_show` | Marque le client comme absent | Ni annulée, ni arrivée, ni absente | `reservations:manage` |
+| `reset_markers` | Retire les marques arrivé et absent | Arrivée ou absente | `reservations:manage` |
+
+Avec `action`, le corps de la requête est ignoré.
+
+- Une `action` inconnue renvoie `400 VALIDATION_ERROR`. Le `message` liste les actions gérées.
+- Une action que le statut actuel ne permet pas renvoie `400 INVALID_STATUS_TRANSITION`. Le `message` donne le statut actuel, par exemple : `This reservation cannot be cancelled. Current status: confirmed, arrived.`
+
+Une action réessayée a peut-être déjà été appliquée : sans précaution, le nouvel essai renvoie `INVALID_STATUS_TRANSITION`. Envoyez un header `Idempotency-Key` (un nouveau par action) : un nouvel essai avec la même clé renvoie à nouveau la première réponse, avec `Idempotent-Replayed: true`. Voir [Réessayer sans risque](#réessayer-sans-risque).
+
+### Délai d'annulation
+
+Un restaurant peut définir un délai d'annulation (par exemple, 24 heures avant la réservation). Après ce délai, un canal de réservation ne peut plus annuler : l'API renvoie `400 CANCELLATION_DEADLINE_PASSED`, et le client doit contacter le restaurant.
+
+Le délai ne s'applique pas aux outils propres d'un restaurant (partenaires `CLIENT`) : ils annulent au nom du restaurant.
+
+---
+
+## Événements de webhook
+
+Vous recevez les événements :
+
+- des réservations **que vous avez créées** ;
+- de **toutes** les réservations du restaurant, de tous les canaux (téléphone, site web, Google…), quand votre compte partenaire a `reservations:read_all`. Chaque événement est envoyé une seule fois, même si vous avez créé la réservation.
+
+Les événements sont envoyés tant que le restaurant vous donne accès. Dès que le restaurant retire votre accès, plus aucun événement n'est envoyé pour ses réservations.
+
+| Événement | Déclencheur |
+|---|---|
+| `RESERVATION_CREATED` | Une réservation est créée, depuis n'importe quel canal |
+| `RESERVATION_CONFIRMED` | La réservation est confirmée : à la création quand le restaurant confirme tout de suite (`CONFIRMATION_MODE_SYNCHRONOUS`), ou plus tard quand une réservation en attente est confirmée (par le restaurant, ou avec `?action=confirm`) |
+| `RESERVATION_MODIFIED` | `start_time`, `adults` ou `children` a changé, quel que soit l'auteur : le restaurant, le client, ou votre propre `PATCH`. Un changement de `metadata` seul n'envoie aucun événement |
+| `RESERVATION_CANCELLED` | La réservation est annulée, quel que soit l'auteur : vous, le restaurant ou le client |
+| `RESERVATION_ARRIVED` | Le client est marqué comme arrivé (par le restaurant, ou avec `?action=mark_as_arrived`) |
+| `RESERVATION_NO_SHOW` | Le client est marqué comme absent (par le restaurant, ou avec `?action=mark_as_no_show`) |
+| `RESERVATION_MARKERS_RESET` | La marque arrivé ou absent est retirée (par le restaurant, ou avec `?action=reset_markers`) |
+
+- Une réservation confirmée tout de suite à sa création envoie `RESERVATION_CREATED` **et** `RESERVATION_CONFIRMED`. Les événements peuvent arriver dans n'importe quel ordre : triez-les avec `reservation.updated_at`.
+- `reservation.source` et `reservation.initiator_partner_name` distinguent vos propres réservations de celles des autres canaux.
+- De nouveaux événements peuvent être ajoutés. Un webhook avec `subscribed_events: null` les reçoit : ignorez les événements que vous ne traitez pas, et répondez `2xx`.
+
+<Aside type="note">
+Ces événements vous permettent de suivre le statut de vos réservations en temps réel, sans interroger l'API en continu.
+</Aside>
+
+Les livraisons échouées sont réessayées automatiquement. Voir [Livraison et nouveaux essais](/partnership-documentation/fr/guides/02-creating-webhooks#livraison-et-nouveaux-essais).

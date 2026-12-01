@@ -1,0 +1,204 @@
+---
+title: ✏️ Créer des webhooks
+---
+import { Aside, Code, TabItem, Tabs } from '@astrojs/starlight/components';
+import webhooksEndpoint from '../../../../snippets/creating-webhooks/webhooks-endpoint.txt?raw';
+import ngrokCommand from '../../../../snippets/creating-webhooks/ngrok-command.sh?raw';
+import testEventRequest from '../../../../snippets/creating-webhooks/test-event-request.http?raw';
+import eventRequest from '../../../../snippets/creating-webhooks/event-request.json?raw';
+import failedRequestsRoutes from '../../../../snippets/creating-webhooks/failed-requests-routes.txt?raw';
+import manualRetryRequest from '../../../../snippets/creating-webhooks/manual-retry-request.txt?raw';
+import verifySignaturePython from '../../../../snippets/creating-webhooks/verify-signature.py?raw';
+import verifySignatureJavascript from '../../../../snippets/creating-webhooks/verify-signature.js?raw';
+import verifySignatureJava from '../../../../snippets/creating-webhooks/verify-signature.java?raw';
+import verifySignatureCsharp from '../../../../snippets/creating-webhooks/verify-signature.cs?raw';
+import verifySignatureRuby from '../../../../snippets/creating-webhooks/verify-signature.rb?raw';
+import verifySignaturePhp from '../../../../snippets/creating-webhooks/verify-signature.php?raw';
+import verifySignatureGo from '../../../../snippets/creating-webhooks/verify-signature.go?raw';
+
+## Gestion des webhooks
+
+Les webhooks se gèrent via l'endpoint suivant, avec vos identifiants partenaire :
+
+<Code code={webhooksEndpoint} lang="text" />
+
+Consultez la référence de l'API pour la liste complète des opérations disponibles (création, lecture, suppression).
+
+Un webhook est identifié par son `uuid` : `/api/v1/partnership/webhooks/:uuid/`.
+
+L'`url` d'un webhook doit être unique parmi vos webhooks. Sinon, la création ou la mise à jour renvoie `400` avec le code `DUPLICATE_WEBHOOK_URL`.
+
+Choisissez les événements d'un webhook avec `subscribed_events` :
+
+| Valeur | Événements envoyés |
+|---|---|
+| `null` (par défaut) | Tous les événements, y compris ceux ajoutés plus tard |
+| `["RESERVATION_CANCELLED"]` | Seulement les événements listés |
+| `[]` | Aucun événement : le webhook est en pause pour les événements |
+
+Les événements de test (`POST /webhooks/:uuid/test/`) sont toujours envoyés.
+
+Vous pouvez avoir au maximum **10 webhooks**. La 11e création renvoie `400` avec le code `WEBHOOK_LIMIT_REACHED` : supprimez un webhook, ou modifiez-en un pour utiliser une autre URL.
+
+L'`url` d'un webhook doit :
+
+- utiliser `https` ;
+- ne contenir aucun identifiant (pas de `user:password@`) ;
+- avoir un domaine qui résout uniquement vers des adresses IP **publiques**. Les adresses privées, de loopback et link-local sont refusées.
+
+Sinon, la création ou la mise à jour renvoie `400 VALIDATION_ERROR`, avec le code de détail `INVALID_WEBHOOK_URL`. Le domaine est vérifié à nouveau avant chaque requête : s'il résout désormais vers une adresse refusée, la requête n'est pas envoyée et compte comme un essai échoué.
+
+## Développer votre webhook
+
+Barestho ne peut joindre ni `localhost` ni votre réseau local. Pour recevoir des événements sur votre ordinateur, exposez votre serveur local via un tunnel HTTPS, par exemple [ngrok](https://ngrok.com/) :
+
+<Code code={ngrokCommand} lang="sh" />
+
+Enregistrez l'URL publique `https://` donnée par le tunnel comme `url` du webhook. Puis envoyez un événement de test :
+
+<Code code={testEventRequest} lang="http" />
+
+- `event_name` est obligatoire : l'un des [événements de réservation](/partnership-documentation/fr/guides/05-manage-reservations#événements-de-webhook). Un nom d'événement absent ou inconnu renvoie `400 VALIDATION_ERROR`.
+- `payload` est facultatif. Sans lui, Barestho envoie `{"occurred_at": "..."}`. Pour tester le traitement d'un événement, envoyez votre propre payload, par exemple une réservation d'exemple.
+
+La réponse contient seulement le code de statut renvoyé par votre serveur, par exemple `{"response": {"status_code": 200}}`. Un test n'est jamais renvoyé, et il est envoyé même si le webhook n'est pas abonné à l'événement.
+
+<Aside type='caution'>
+**Changements incompatibles :**
+
+- Les webhooks étaient identifiés par un `id` numérique. L'`id` n'est plus exposé : utilisez `uuid` dans les URL. Le corps de l'événement envoie `webhook_uuid` au lieu de `webhook_id`.
+- `GET /webhooks/` est paginé comme les autres listes : lisez `results`, puis `next`.
+- `GET /webhooks/:uuid/auth-token/` est supprimé : le token est affiché seulement à la création et quand vous en générez un nouveau.
+- La signature couvre le corps brut (voir [Vérification de la signature](#vérification-de-la-signature)), et le corps de l'événement a un champ `test`.
+- Dans le corps de l'événement, `start_time` est en UTC (`2026-05-12T18:00:00Z`) et `duration` utilise `HH:MM:SS` (`02:00:00`), comme l'API REST.
+- `POST /webhooks/:uuid/test/` accepte seulement les événements de réservation (pas d'`event_name` libre comme `TEST`). `payload` est facultatif.
+</Aside>
+
+## Requêtes d'événement
+
+Barestho envoie chaque événement sous forme de requête `POST` avec un corps JSON :
+
+<Code code={eventRequest} lang="json" />
+
+- `payload.occurred_at` est le moment de l'événement. Il reste le même à chaque nouvel essai, contrairement à `X-Webhook-Timestamp` (l'heure d'envoi).
+- `payload.reservation.updated_at` est la version de la réservation : les événements peuvent arriver dans le désordre, donc ignorez un événement plus ancien que l'état que vous avez déjà.
+
+`test` vaut `true` pour les événements envoyés par `POST /webhooks/:uuid/test/`, `false` sinon. Il fait partie du corps signé : ignorez les événements de test en production.
+
+`payload.restaurant` est le `schema_name` du restaurant (voir l'objet restaurant). L'`id` d'une réservation est unique seulement au sein de son restaurant : identifiez une réservation par `restaurant` **et** `reservation.id`.
+
+Voir [Événements de webhook](/partnership-documentation/fr/guides/05-manage-reservations#événements-de-webhook) pour la liste des événements.
+
+## Sécurité
+
+<Aside type='caution'>
+La vérification de la signature est facultative mais fortement recommandée.  
+Ne pas l'implémenter expose votre système à des requêtes frauduleuses.
+</Aside>
+
+Chaque requête envoyée à votre webhook est signée par Barestho avec un  
+[**HMAC-SHA256**](https://fr.wikipedia.org/wiki/HMAC) calculé à partir de votre `auth_token`,  
+des **octets exacts** du corps de la requête, et de l'heure actuelle sous forme de *timestamp*.  
+L'`auth_token` est généré par Barestho et renvoyé une seule fois, dans la réponse de création du webhook. Il ne peut plus être relu : stockez-le tout de suite. Si vous le perdez, remplacez-le avec `POST /api/v1/partnership/webhooks/:uuid/auth-token/?action=generate` (clé API en lecture et écriture), qui renvoie le nouveau token une seule fois et invalide le précédent.
+
+<Aside type='tip'>
+**Réponse de création perdue** (erreur réseau, timeout) : le webhook existe peut-être déjà. Un nouvel essai renvoie alors `400 DUPLICATE_WEBHOOK_URL`. Retrouvez le webhook avec `GET /webhooks/` (même `url`), puis générez son token avec `auth-token/?action=generate`. La création de webhook ne prend pas en charge `Idempotency-Key` : le token n'est jamais stocké pour être affiché à nouveau.
+</Aside>
+
+Les headers suivants sont inclus dans chaque requête :
+
+| Header | Contenu |
+|---|---|
+| `X-Webhook-Signature` | Signature HMAC-SHA256 |
+| `X-Webhook-Timestamp` | Timestamp de la requête (Unix) |
+| `X-Webhook-Request-Id` | Identifiant de la requête, le même à chaque nouvel essai d'un événement. Absent pour les tests |
+
+### Vérification de la signature
+
+Pour valider qu'une requête provient de Barestho, reconstruisez la signature comme suit :
+
+1. Récupérez le timestamp depuis `X-Webhook-Timestamp`
+2. Lisez le **corps brut** de la requête, en octets. Ne le parsez pas pour le sérialiser à nouveau : tout changement d'espaces, d'ordre des clés ou d'échappement des caractères casse la signature
+3. Construisez le message à signer : `{timestamp}.{raw_body}`
+4. Calculez un HMAC-SHA256 de ce message avec votre `auth_token` comme clé
+5. Préfixez le résultat par `sha256=` et comparez-le à `X-Webhook-Signature`, en temps constant
+
+Le corps est du JSON compact en UTF-8 : les accents sont envoyés tels quels (`"François"`), sans échappement.
+
+<Aside type='caution'>
+**Changement incompatible :** la signature couvrait le corps sérialisé à nouveau avec les clés triées. Elle couvre maintenant le corps brut. Mettez à jour votre code de vérification.
+</Aside>
+
+<Tabs syncKey="language">
+  <TabItem label="Python">
+<Code code={verifySignaturePython} lang="python" title="verify.py" />
+  </TabItem>
+  <TabItem label="JavaScript">
+<Code code={verifySignatureJavascript} lang="js" title="verify.js" />
+  </TabItem>
+  <TabItem label="Java">
+<Code code={verifySignatureJava} lang="java" title="WebhookSignature.java" />
+  </TabItem>
+  <TabItem label="C#">
+<Code code={verifySignatureCsharp} lang="csharp" title="WebhookSignature.cs" />
+  </TabItem>
+  <TabItem label="Ruby">
+<Code code={verifySignatureRuby} lang="ruby" title="verify.rb" />
+  </TabItem>
+  <TabItem label="PHP">
+<Code code={verifySignaturePhp} lang="php" title="verify.php" />
+  </TabItem>
+  <TabItem label="Go">
+<Code code={verifySignatureGo} lang="go" title="verify.go" />
+  </TabItem>
+</Tabs>
+
+## Livraison et nouveaux essais
+
+Votre serveur doit répondre avec un statut `2xx` en moins de **10 secondes**. Toute autre réponse est un échec : un autre statut, un timeout, une erreur de connexion, ou une redirection (les redirections ne sont pas suivies). Barestho lit au maximum les 10 000 premiers octets du corps, pendant au maximum 15 secondes au total, puis ferme la connexion.
+
+Une requête échouée est renvoyée automatiquement, jusqu'à **8 essais** au total. Chaque nouvel essai attend après l'essai précédent :
+
+| Essai | Délai |
+|---|---|
+| 1 | Immédiatement |
+| 2 | 1 minute |
+| 3 | 5 minutes |
+| 4 | 30 minutes |
+| 5 | 2 heures |
+| 6 | 6 heures |
+| 7 | 12 heures |
+| 8 | 24 heures |
+
+- La livraison est **au moins une fois** : vous pouvez recevoir le même événement deux fois. Écartez les doublons avec `X-Webhook-Request-Id`.
+- Les événements peuvent arriver dans le désordre.
+- Rien n'est envoyé à un webhook désactivé, ni quand votre compte partenaire est désactivé. Les nouveaux essais sont en pause jusqu'à ce que le webhook soit réactivé.
+
+<Aside type='tip'>
+Répondez `2xx` dès que vous avez stocké l'événement, puis traitez-le. Une réponse lente est un échec.
+</Aside>
+
+## Requêtes échouées
+
+Barestho conserve pendant **30 jours** les requêtes que votre serveur n'a pas acceptées. Une requête est supprimée dès qu'un essai réussit.
+
+<Code code={failedRequestsRoutes} lang="text" />
+
+| `status` | Signification |
+|---|---|
+| `PENDING` | Il reste des essais automatiques. Voir `next_attempt_at` |
+| `FAILED` | Les 8 essais ont échoué. Il ne reste aucun essai automatique |
+
+Chaque requête montre ses `attempts` et la réponse de votre serveur au dernier essai : `last_response_status_code` et `last_response`. Le corps est coupé à 10 000 octets.
+
+### Nouvel essai manuel
+
+Une fois votre serveur corrigé, renvoyez une requête avec une clé API en lecture et écriture :
+
+<Code code={manualRetryRequest} lang="text" />
+
+- `204` : votre serveur a accepté la requête. Elle est supprimée.
+- `200` : votre serveur a de nouveau échoué. Le corps est la requête, avec cet essai enregistré.
+- `409 WEBHOOK_DISABLED` : le webhook ou votre compte partenaire est désactivé. Activez-le d'abord.
+
+L'appel attend votre serveur, jusqu'à 10 secondes. Un nouvel essai manuel n'est jamais compté : `attempts` ne change pas. Une requête `PENDING` garde ses essais automatiques, le prochain étant calculé à partir de ce nouvel essai. Une requête `FAILED` ne reçoit aucun essai automatique.

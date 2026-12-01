@@ -1,0 +1,110 @@
+---
+title: 📅 Beschikbaarheden lezen
+---
+import { Aside, Code } from '@astrojs/starlight/components';
+import availabilitiesRequest from '../../../../snippets/read-availabilities/availabilities-request.http?raw';
+import slotsRequest from '../../../../snippets/read-availabilities/slots-request.http?raw';
+import slotsResponse from '../../../../snippets/read-availabilities/slots-response.json?raw';
+import availabilityObject from '../../../../snippets/read-availabilities/availability-object.json?raw';
+import bestTablesRequest from '../../../../snippets/read-availabilities/best-tables-request.http?raw';
+
+Om de juiste tijdsloten aan uw gebruikers te tonen, moet u begrijpen hoe Barestho zijn beschikbaarheden structureert. De gegevens tonen de werkelijke, realtime capaciteit per **zone** van de zaak.
+
+Beschikbaarheden lezen vereist de scope `availabilities:read` en de module `RESERVATIONS` van het restaurant. Anders antwoordt de API `403` met de code `SCOPE_MISSING` of `MODULE_DISABLED`.
+
+<Code code={availabilitiesRequest} lang="http" />
+
+Eén request dekt maximaal **31 dagen** tussen `from_datetime` en `to_datetime`. Een langere periode geeft `400 VALIDATION_ERROR`: verdeel ze over meerdere requests.
+
+## Reserveerbare tijdsloten
+
+Om te weten wanneer een groep kan reserveren, vraagt u de reserveerbare tijdsloten op. Barestho past alle regels voor u toe:
+
+<Code code={slotsRequest} lang="http" />
+
+<Code code={slotsResponse} lang="json" />
+
+- Een tijdslot wordt vermeld als het nu reserveerbaar is: shift actief, geen reserveringslimiet bereikt, `last_bookable_at` niet verstreken, en een vrije tafel voor de groep **zonder voorafbetaling**.
+- De tijdsloten zijn gesorteerd op `start_time`, in UTC. Stuur `start_time` ongewijzigd mee om de reservering aan te maken.
+- `zone_ids` somt de publieke zones met een vrije tafel op, bruikbaar als `zone_id`. Als de lijst leeg is, maakt u de reservering aan zonder `zone_id`: Barestho kiest de tafels.
+- `party_size` gaat van 1 tot 999. Zelfde scope en module als hieronder.
+
+De rest van deze gids beschrijft het gedetailleerde formaat, voor een kalender of een weergave per zone.
+
+## Gedetailleerde beschikbaarheden
+
+<Aside type="caution">
+Alles is in **UTC**. De dagen zijn UTC-datums, en elk tijdstip is een Unix-`timestamp`. Om lokale dagen en tijden te tonen, rekent u om met de `timezone` van het restaurant (zie het restaurantobject). Een late avondshift kan onder de volgende UTC-dag staan.
+</Aside>
+
+### Gegevensstructuur
+
+De beschikbaarheden volgen een hiërarchie van boven naar beneden: 
+**Datum** → **Shifts** (diensten) → **Zones** → **Capaciteit per groepsgrootte**.
+
+---
+
+### Het object `availability` begrijpen
+
+Het object `availability` toont de verdeling van de vrije plaatsen over de verschillende zones van het restaurant (bv. hoofdzaal, terras, bovenverdieping).
+
+<Code code={availabilityObject} lang="json" />
+
+### Belangrijke punten
+* **Sleutels van het eerste niveau (`"1"`, `"2"`)**: komen overeen met de unieke id's van de zones van het restaurant. Vraag hun namen op met `GET /api/v1/partnership/restaurants/:restaurant_id/zones/`. Elke zone wordt vermeld, publiek of niet: om een bepaalde zone te reserveren met `zone_id`, kiest u een zone waarvan `is_public` `true` is. Een niet-publieke zone wordt geweigerd als `zone_id` (`400 VALIDATION_ERROR`).
+* **Sleutel `"0"`**: als het restaurant minder dan twee publieke zones heeft, worden de zones niet uitgesplitst: `"0"` telt de vrije tafels van alle zones op. Maak de reservering aan zonder `zone_id`.
+* **Sleutels van het tweede niveau (`"2"`, `"4"`)**: staan voor het aantal personen (groepsgrootte). Een groepsgrootte die een voorafbetaling vraagt, wordt niet vermeld: de API kan geen betalingen ontvangen.
+* **Waarden (`6`, `4`)**: staan voor het aantal resterende tafels of plaatsen voor die specifieke configuratie.
+
+---
+
+### Beschikbaarheidsindicatoren
+
+Baseer u op deze indicatoren om een betrouwbare interface te bouwen:
+
+* **`has_some_availability_left`**: een snelle controle. Als dit `false` is, hoeft u de details per zone voor dit tijdslot niet te doorlopen.
+* **`limit_reached`**: geeft aan dat het restaurant zijn maximale reserveringsquotum voor deze shift heeft bereikt, ook als er fysiek nog plaats is in een zone.
+* **`last_bookable_sec`**: Unix-timestamp als limiet. Na dit tijdstip verbergt u het tijdslot in uw interface (beheer van de last-minute "cut-off").
+
+---
+
+### Aanbevolen weergavelogica
+
+Voor een vlotte integratie stellen we de volgende logica voor:
+
+1.  **Keuze van het tijdslot**: doorloop de `shifts` en zet elke `timestamp` om naar de `timezone` van het restaurant (bv. `1778605200` is 19:00 in `Europe/Brussels`).
+2.  **Filter op groepsgrootte**: 
+    * Als uw gebruiker een tafel zoekt voor **4 personen**, controleer dan dat de waarde van de sleutel `"4"` **groter dan 0** is in minstens één zone van het object `availability`. Een sleutel kan aanwezig zijn met `0`: geen tafel meer voor die groepsgrootte.
+    * Tel de waarden op om de totale beschikbaarheid te tonen, of splits per zone als de gebruiker zijn plaats mag kiezen.
+3.  **Controle van het tijdstip**: controleer dat het huidige tijdstip vóór `last_bookable_sec` ligt.
+4.  **Weergave**: toon de reserveringsknop alleen als minstens één zone de gevraagde groepsgrootte kan ontvangen.
+
+<Aside type="caution">
+**Brekende wijzigingen:** met minder dan twee publieke zones worden de zones opgeteld onder `"0"` in plaats van per id vermeld. De groepsgroottes die een voorafbetaling vragen, worden niet meer vermeld (ze werden bij het aanmaken geweigerd met `PAYMENT_REQUIRED`).
+</Aside>
+
+<Aside type="note">
+Als een zone voor een bepaald tijdslot niet in het object staat, is ze volgeboekt of gesloten voor die specifieke shift.
+</Aside>
+
+<Aside type="tip">
+**Optimalisatie:** u hoeft geen logica voor het "samenvoegen van tafels" te beheren. De Barestho Partnership API berekent al of een tafel voor 4 kan worden gevormd en geeft het eindresultaat direct in het dictionary.
+</Aside>
+
+---
+
+## De beste tafels vinden
+
+Om te weten welke tafels Barestho aan een reservering zou geven, vraagt u de beste tafels van een tijdslot op. Dit vereist de scope `tables:read` en de module `RESERVATIONS` van het restaurant.
+
+<Code code={bestTablesRequest} lang="http" />
+
+| Parameter | Verplicht | Inhoud |
+|---|---|---|
+| `start_time` | Ja | Begin van het tijdslot |
+| `guests` | Ja | Aantal gasten, van 1 tot 999 |
+| `duration` | Ja | Duur, bv. `02:00:00`. Meer dan 0 en maximaal 12 uur |
+| `zone_id` | Nee | Alleen de tafels van deze zone behouden |
+| `greedy` | Nee | Alleen voor `CLIENT`-partners. `true` negeert de shifts van het restaurant: elk uur van de dag is open, zonder reserveringslimieten of minimale reserveringstermijn |
+
+Het antwoord is een lijst van tafels, met dezelfde velden als de lijst van tafels. Het is de toewijzing die gebruikt wordt als u een reservering aanmaakt zonder `tables`. Een lege lijst betekent dat geen enkele tafel vrij is. De lijst is niet gepagineerd.

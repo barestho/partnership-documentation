@@ -1,0 +1,84 @@
+---
+title: 🍽️ Toegang tot restaurants
+---
+import { Aside, Code } from '@astrojs/starlight/components';
+import restaurantsRequest from '../../../../snippets/list-restaurants/restaurants-request.http?raw';
+import restaurantsResponse from '../../../../snippets/list-restaurants/restaurants-response.json?raw';
+
+## Vereisten
+
+Voor een restaurant in uw lijst verschijnt, moet de manager ervan eerst **uw toegang uitdrukkelijk toestaan** vanuit de Barestho-backoffice. Zonder dit akkoord is het restaurant niet zichtbaar, zelfs als het op het platform staat.
+
+<Aside type="note">
+Bent u een Barestho-klant die zijn eigen restaurants beheert, dan geldt de koppeling die het Barestho-team instelt als akkoord: er is geen extra toestemming nodig.
+</Aside>
+
+Voor een restaurant dat u niet kunt gebruiken:
+
+| Geval | Antwoord |
+|---|---|
+| Niet aan u gekoppeld, of onbekend | `404` met de code `NOT_FOUND` |
+| Aan u gekoppeld, maar geen toegang gegeven | `403` met de code `RESTAURANT_ACCESS_DENIED` |
+
+## Toegankelijke restaurants oplijsten
+
+Zodra u het akkoord hebt, kunt u de lijst van uw toegankelijke restaurants opvragen via:
+
+<Code code={restaurantsRequest} lang="http" />
+
+Zoek met `?search=` op de interne `name` en de `schema_name` van het restaurant (niet hoofdlettergevoelig). Op `display_name` kunt u niet zoeken.
+
+**Antwoord `200 OK`:**
+
+<Code code={restaurantsResponse} lang="json" />
+
+<Aside type="note">
+Deze lijst geeft alleen restaurants terug die actief toegang hebben gegeven. Ze kan op elk moment veranderen als een restaurant rechten intrekt of nieuwe rechten geeft.
+</Aside>
+
+<Aside type="caution">
+Op dit moment zijn er geen schrijfbewerkingen beschikbaar voor restaurants. Dit endpoint is alleen-lezen.
+</Aside>
+
+## Rechten (scopes)
+
+Uw partneraccount heeft een set **scopes**, dezelfde voor **elk** restaurant dat u kunt gebruiken. Elk endpoint vereist er een. Zonder die scope antwoordt de API `403` met de code `SCOPE_MISSING`, en `details` somt de aanvaarde scopes op.
+
+| Scope | Geeft toegang tot |
+|---|---|
+| `partner:api-keys:manage` | Uw API-sleutels beheren (zie [API-sleutels](/partnership-documentation/nl/guides/03-best-practices#uw-api-sleutels-beheren)) |
+| `availabilities:read` | Beschikbaarheden, boekbare tijdslots, zones |
+| `reservations:write_own` | **Uw** reserveringen aanmaken, lezen, wijzigen en annuleren |
+| `reservations:read_all` | **Alle** reserveringen van het restaurant lezen, uit alle kanalen |
+| `reservations:manage` | Elke reservering wijzigen en de status ervan veranderen |
+| `tables:read` | Tafels, [beste tafels](/partnership-documentation/nl/guides/06-read-availabilities#de-beste-tafels-vinden) van een tijdslot |
+| `restaurant:manage` | De configuratie van het restaurant wijzigen: speciale opties, openingsuren, sluitingsdagen, diensten (zie [Het restaurant configureren](/partnership-documentation/nl/guides/07-configure-the-restaurant)). Lezen vereist geen scope |
+
+Standaard krijgt u `partner:api-keys:manage`, `availabilities:read` en `reservations:write_own`. Het Barestho-team kan u meer geven, bijvoorbeeld `reservations:manage` voor een kassasysteem (POS). `GET /api/v1/partnership/profile/` somt de scopes van uw partneraccount op.
+
+Elke API-sleutel kan beperkt zijn tot een deel van deze scopes. Een request kan alleen de scopes gebruiken die **zowel** uw partneraccount als de sleutel hebben:
+
+| | Scopes |
+|---|---|
+| Partneraccount | `availabilities:read`, `reservations:write_own`, `tables:read` |
+| API-sleutel | `availabilities:read`, `tables:read`, `reservations:manage` |
+| **Request** | `availabilities:read`, `tables:read` |
+
+`reservations:manage` wordt genegeerd: het partneraccount heeft die scope niet. Lees de scopes van de sleutel die u gebruikt met `GET /api/v1/partnership/api-keys/current/`.
+
+<Aside type="note">
+Er bestaan meer scopes voor toekomstige functies. Negeer de waarden die u niet kent.
+</Aside>
+
+## Restaurantmodules
+
+Een scope volstaat niet als het restaurant de bijbehorende module heeft uitgeschakeld. De API antwoordt dan `403` met de code `MODULE_DISABLED`, en `details` noemt de module. Vandaag bepaalt de module `RESERVATIONS` de toegang tot de beschikbaarheden (gedetailleerd, boekbare tijdslots en beste tafels) en het aanmaken van reserveringen.
+
+## Zones en tafels
+
+| Endpoint | Scope | Inhoud |
+|---|---|---|
+| `GET /api/v1/partnership/restaurants/:restaurant_id/zones/` | `availabilities:read` | Zones: `id`, `name`, `description`, `is_public`, `priority` |
+| `GET /api/v1/partnership/restaurants/:restaurant_id/tables/` | `tables:read` | Tafels: `id`, `name`, `zone_id`, `zone_name`, `seats`, `min_seats`, `type`, `priority` |
+
+Beide lijsten zijn gepagineerd met `limit` en `offset`. Ze bevatten ook inactieve items: voeg `active=true` toe om ze over te slaan. Zones filtert u op `name`; tafels op `name`, `zone`, `zone_name` en `seats`. Sorteer met `?ordering=`: zones op `priority` of `id`; tafels op `priority`, `id`, `name`, `seats`, `min_seats`, `type`, `zone` of `zone_name`. Voeg `-` toe voor aflopende volgorde, bv. `?ordering=-seats`. Zoek met `?search=`: zones op hun interne en publieke naam; tafels op hun naam en de namen van hun zone. Zone-id's zijn de sleutels van het object `availability`, en de waarden van `zone_ids` in de boekbare tijdslots (zie [Beschikbaarheden lezen](/partnership-documentation/nl/guides/06-read-availabilities)). Met minder dan twee publieke zones geven de beschikbaarheden de zones niet apart: ze tellen ze op onder de sleutel `"0"`, en `zone_ids` is leeg.

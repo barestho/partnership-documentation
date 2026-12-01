@@ -1,0 +1,204 @@
+---
+title: ✏️ Webhooks aanmaken
+---
+import { Aside, Code, TabItem, Tabs } from '@astrojs/starlight/components';
+import webhooksEndpoint from '../../../../snippets/creating-webhooks/webhooks-endpoint.txt?raw';
+import ngrokCommand from '../../../../snippets/creating-webhooks/ngrok-command.sh?raw';
+import testEventRequest from '../../../../snippets/creating-webhooks/test-event-request.http?raw';
+import eventRequest from '../../../../snippets/creating-webhooks/event-request.json?raw';
+import failedRequestsRoutes from '../../../../snippets/creating-webhooks/failed-requests-routes.txt?raw';
+import manualRetryRequest from '../../../../snippets/creating-webhooks/manual-retry-request.txt?raw';
+import verifySignaturePython from '../../../../snippets/creating-webhooks/verify-signature.py?raw';
+import verifySignatureJavascript from '../../../../snippets/creating-webhooks/verify-signature.js?raw';
+import verifySignatureJava from '../../../../snippets/creating-webhooks/verify-signature.java?raw';
+import verifySignatureCsharp from '../../../../snippets/creating-webhooks/verify-signature.cs?raw';
+import verifySignatureRuby from '../../../../snippets/creating-webhooks/verify-signature.rb?raw';
+import verifySignaturePhp from '../../../../snippets/creating-webhooks/verify-signature.php?raw';
+import verifySignatureGo from '../../../../snippets/creating-webhooks/verify-signature.go?raw';
+
+## Webhookbeheer
+
+Webhooks worden beheerd via het volgende endpoint, met uw partnergegevens:
+
+<Code code={webhooksEndpoint} lang="text" />
+
+Raadpleeg de API-referentie voor de volledige lijst van beschikbare bewerkingen (aanmaken, ophalen, verwijderen).
+
+Een webhook wordt geïdentificeerd door zijn `uuid`: `/api/v1/partnership/webhooks/:uuid/`.
+
+De `url` van een webhook moet uniek zijn onder uw webhooks. Anders geeft het aanmaken of bijwerken `400` terug met de code `DUPLICATE_WEBHOOK_URL`.
+
+Kies de events van een webhook met `subscribed_events`:
+
+| Waarde | Verstuurde events |
+|---|---|
+| `null` (standaard) | Elk event, ook de events die later worden toegevoegd |
+| `["RESERVATION_CANCELLED"]` | Alleen de opgesomde events |
+| `[]` | Geen event: de webhook is gepauzeerd voor events |
+
+Testevents (`POST /webhooks/:uuid/test/`) worden altijd verstuurd.
+
+U kunt maximaal **10 webhooks** hebben. Het 11e aanmaken geeft `400` terug met de code `WEBHOOK_LIMIT_REACHED`: verwijder een webhook, of wijzig er een om een andere URL te gebruiken.
+
+De `url` van een webhook moet:
+
+- `https` gebruiken;
+- geen inloggegevens bevatten (geen `user:password@`);
+- een domein hebben dat alleen naar **publieke** IP-adressen verwijst. Private, loopback- en link-local-adressen worden geweigerd.
+
+Anders geeft het aanmaken of bijwerken `400 VALIDATION_ERROR` terug, met de detailcode `INVALID_WEBHOOK_URL`. Het domein wordt vóór elke request opnieuw gecontroleerd: als het nu naar een geweigerd adres verwijst, wordt de request niet verstuurd en telt hij als een mislukte poging.
+
+## Uw webhook ontwikkelen
+
+Barestho kan `localhost` en uw lokale netwerk niet bereiken. Om events op uw computer te ontvangen, stelt u uw lokale server open via een HTTPS-tunnel, bijvoorbeeld [ngrok](https://ngrok.com/):
+
+<Code code={ngrokCommand} lang="sh" />
+
+Registreer de publieke `https://`-URL van de tunnel als `url` van de webhook. Verstuur daarna een testevent:
+
+<Code code={testEventRequest} lang="http" />
+
+- `event_name` is verplicht: een van de [reserveringsevents](/partnership-documentation/nl/guides/05-manage-reservations#webhookevents). Een ontbrekende of onbekende eventnaam geeft `400 VALIDATION_ERROR` terug.
+- `payload` is optioneel. Zonder payload verstuurt Barestho `{"occurred_at": "..."}`. Om de verwerking van een event te testen, verstuurt u uw eigen payload, bijvoorbeeld een voorbeeldreservering.
+
+Het antwoord bevat alleen de statuscode die uw server teruggaf, bijvoorbeeld `{"response": {"status_code": 200}}`. Een test wordt nooit opnieuw verstuurd, en hij wordt verstuurd ook als de webhook niet op het event geabonneerd is.
+
+<Aside type='caution'>
+**Brekende wijzigingen:**
+
+- Webhooks werden vroeger geïdentificeerd door een numerieke `id`. De `id` wordt niet meer getoond: gebruik `uuid` in de URL's. De body van het event verstuurt `webhook_uuid` in plaats van `webhook_id`.
+- `GET /webhooks/` is gepagineerd zoals de andere lijsten: lees `results`, daarna `next`.
+- `GET /webhooks/:uuid/auth-token/` is verwijderd: de token wordt alleen getoond bij het aanmaken en wanneer u een nieuwe genereert.
+- De handtekening dekt de ruwe body (zie [Handtekeningverificatie](#handtekeningverificatie)), en de body van het event heeft een veld `test`.
+- In de body van het event is `start_time` in UTC (`2026-05-12T18:00:00Z`) en gebruikt `duration` `HH:MM:SS` (`02:00:00`), zoals de REST API.
+- `POST /webhooks/:uuid/test/` aanvaardt alleen reserveringsevents (geen vrije `event_name` zoals `TEST`). `payload` is optioneel.
+</Aside>
+
+## Eventrequests
+
+Barestho verstuurt elk event als een `POST`-request met een JSON-body:
+
+<Code code={eventRequest} lang="json" />
+
+- `payload.occurred_at` is het moment van het event. Het blijft hetzelfde bij elke nieuwe poging, anders dan `X-Webhook-Timestamp` (het verzendtijdstip).
+- `payload.reservation.updated_at` is de versie van de reservering: events kunnen in een andere volgorde aankomen, dus negeer een event dat ouder is dan de staat die u al hebt.
+
+`test` is `true` voor de events verstuurd door `POST /webhooks/:uuid/test/`, anders `false`. Het maakt deel uit van de ondertekende body: negeer testevents in productie.
+
+`payload.restaurant` is de `schema_name` van het restaurant (zie het restaurantobject). Een reserverings-`id` is alleen uniek binnen zijn restaurant: identificeer een reservering met `restaurant` **en** `reservation.id`.
+
+Zie [Webhookevents](/partnership-documentation/nl/guides/05-manage-reservations#webhookevents) voor de lijst van events.
+
+## Beveiliging
+
+<Aside type='caution'>
+Handtekeningverificatie is optioneel maar sterk aanbevolen.  
+Zonder verificatie staat uw systeem open voor frauduleuze requests.
+</Aside>
+
+Elke request naar uw webhook wordt door Barestho ondertekend met een  
+[**HMAC-SHA256**](https://nl.wikipedia.org/wiki/HMAC), berekend op basis van uw `auth_token`,  
+de **exacte bytes** van de body van de request, en het huidige tijdstip als *timestamp*.  
+De `auth_token` wordt door Barestho gegenereerd en één keer teruggegeven, in het antwoord op het aanmaken van de webhook. Hij kan niet opnieuw gelezen worden: bewaar hem meteen. Als u hem verliest, vervang hem dan met `POST /api/v1/partnership/webhooks/:uuid/auth-token/?action=generate` (API-sleutel met lezen en schrijven). Die geeft de nieuwe token één keer terug en maakt de vorige ongeldig.
+
+<Aside type='tip'>
+**Antwoord op het aanmaken verloren** (netwerkfout, timeout): de webhook bestaat misschien al. Een nieuwe poging geeft dan `400 DUPLICATE_WEBHOOK_URL` terug. Zoek de webhook met `GET /webhooks/` (zelfde `url`), en genereer daarna zijn token met `auth-token/?action=generate`. Het aanmaken van een webhook ondersteunt geen `Idempotency-Key`: de token wordt nooit bewaard om later opnieuw te tonen.
+</Aside>
+
+De volgende headers worden bij elke request meegestuurd:
+
+| Header | Inhoud |
+|---|---|
+| `X-Webhook-Signature` | HMAC-SHA256-handtekening |
+| `X-Webhook-Timestamp` | Timestamp van de request (Unix) |
+| `X-Webhook-Request-Id` | Identificatie van de request, dezelfde bij elke nieuwe poging van een event. Afwezig bij tests |
+
+### Handtekeningverificatie
+
+Om te controleren dat een request van Barestho komt, reconstrueert u de handtekening als volgt:
+
+1. Haal de timestamp op uit `X-Webhook-Timestamp`
+2. Lees de **ruwe body** van de request, als bytes. Parse en serialiseer hem niet opnieuw: elke wijziging van spaties, volgorde van sleutels of escaping van tekens breekt de handtekening
+3. Stel het te ondertekenen bericht samen: `{timestamp}.{raw_body}`
+4. Bereken een HMAC-SHA256 van dit bericht met uw `auth_token` als sleutel
+5. Zet `sha256=` voor het resultaat en vergelijk het met `X-Webhook-Signature`, in constante tijd
+
+De body is compacte JSON in UTF-8: accenten worden verstuurd zoals ze zijn (`"François"`), niet ge-escaped.
+
+<Aside type='caution'>
+**Brekende wijziging:** de handtekening dekte vroeger de opnieuw geserialiseerde body met gesorteerde sleutels. Ze dekt nu de ruwe body. Werk uw verificatiecode bij.
+</Aside>
+
+<Tabs syncKey="language">
+  <TabItem label="Python">
+<Code code={verifySignaturePython} lang="python" title="verify.py" />
+  </TabItem>
+  <TabItem label="JavaScript">
+<Code code={verifySignatureJavascript} lang="js" title="verify.js" />
+  </TabItem>
+  <TabItem label="Java">
+<Code code={verifySignatureJava} lang="java" title="WebhookSignature.java" />
+  </TabItem>
+  <TabItem label="C#">
+<Code code={verifySignatureCsharp} lang="csharp" title="WebhookSignature.cs" />
+  </TabItem>
+  <TabItem label="Ruby">
+<Code code={verifySignatureRuby} lang="ruby" title="verify.rb" />
+  </TabItem>
+  <TabItem label="PHP">
+<Code code={verifySignaturePhp} lang="php" title="verify.php" />
+  </TabItem>
+  <TabItem label="Go">
+<Code code={verifySignatureGo} lang="go" title="verify.go" />
+  </TabItem>
+</Tabs>
+
+## Levering en nieuwe pogingen
+
+Uw server moet binnen **10 seconden** antwoorden met een `2xx`-status. Elk ander antwoord is een mislukking: een andere status, een timeout, een verbindingsfout of een redirect (redirects worden niet gevolgd). Barestho leest hoogstens de eerste 10.000 bytes van de body, gedurende hoogstens 15 seconden in totaal, en sluit dan de verbinding.
+
+Een mislukte request wordt automatisch opnieuw verstuurd, tot **8 pogingen** in totaal. Elke nieuwe poging wacht na de vorige poging:
+
+| Poging | Wachttijd |
+|---|---|
+| 1 | Meteen |
+| 2 | 1 minuut |
+| 3 | 5 minuten |
+| 4 | 30 minuten |
+| 5 | 2 uur |
+| 6 | 6 uur |
+| 7 | 12 uur |
+| 8 | 24 uur |
+
+- Levering gebeurt **minstens één keer**: u kunt hetzelfde event twee keer ontvangen. Filter duplicaten met `X-Webhook-Request-Id`.
+- Events kunnen in een andere volgorde aankomen.
+- Er wordt niets verstuurd naar een uitgeschakelde webhook, noch als uw partneraccount uitgeschakeld is. Nieuwe pogingen pauzeren tot de webhook weer ingeschakeld is.
+
+<Aside type='tip'>
+Antwoord `2xx` zodra u het event hebt opgeslagen, en verwerk het daarna. Een traag antwoord is een mislukking.
+</Aside>
+
+## Mislukte requests
+
+Barestho bewaart de requests die uw server niet aanvaardde gedurende **30 dagen**. Een request wordt verwijderd zodra een poging slaagt.
+
+<Code code={failedRequestsRoutes} lang="text" />
+
+| `status` | Betekenis |
+|---|---|
+| `PENDING` | Er blijven automatische pogingen over. Zie `next_attempt_at` |
+| `FAILED` | De 8 pogingen zijn mislukt. Er blijft geen automatische poging over |
+
+Elke request toont zijn `attempts` en het antwoord van uw server op de laatste poging: `last_response_status_code` en `last_response`. De body wordt ingekort tot 10.000 bytes.
+
+### Manuele nieuwe poging
+
+Zodra uw server hersteld is, verstuurt u een request opnieuw met een API-sleutel met lezen en schrijven:
+
+<Code code={manualRetryRequest} lang="text" />
+
+- `204`: uw server heeft de request aanvaard. Hij wordt verwijderd.
+- `200`: uw server is opnieuw mislukt. De body is de request, met deze poging geregistreerd.
+- `409 WEBHOOK_DISABLED`: de webhook of uw partneraccount is uitgeschakeld. Schakel hem eerst in.
+
+De oproep wacht op uw server, tot 10 seconden. Een manuele nieuwe poging wordt nooit meegeteld: `attempts` verandert niet. Een `PENDING`-request behoudt zijn automatische pogingen, de volgende berekend vanaf deze nieuwe poging. Een `FAILED`-request krijgt geen automatische poging.
