@@ -1,0 +1,55 @@
+---
+title: 📖 Woordenlijst
+description: De Barestho-termen die in de API en in deze documentatie gebruikt worden.
+---
+
+De Barestho-termen die in de API en in deze documentatie gebruikt worden, gegroepeerd per thema. De naam in de API staat in code.
+
+## Partner en toegang
+
+- **Partner**: het bedrijf of de tool die de API gebruikt namens restaurants. Hij wordt herkend aan zijn UUID (zie [Authenticatie](/partnership-documentation/nl/guides/01-api-communication#authenticatie)).
+- **Klantpartner** (`CLIENT`): de eigen tool van een restaurant, zoals zijn kassasysteem (POS), ingesteld door het Barestho-team. Hij mag de tafels van een reservering kiezen, en de annuleringstermijn geldt niet voor hem.
+- **Toegang tot het restaurant**: de toestemming van de restaurantbeheerder, gegeven in de Barestho-backoffice. Zonder die toestemming is het restaurant niet bruikbaar via de API (zie [Vereisten](/partnership-documentation/nl/guides/04-list-restaurants#vereisten)).
+- **API-sleutel**: het token van uw inloggegevens, alleen-lezen of lezen en schrijven. Hij kan verlopen, en u kunt er meerdere hebben (zie [Uw API-sleutels beheren](/partnership-documentation/nl/guides/03-best-practices#uw-api-sleutels-beheren)).
+- **Scope**: een recht, zoals `reservations:manage`. Een sleutel kan alleen de scopes gebruiken die zowel uw partneraccount als de sleutel zelf heeft (zie [Rechten (scopes)](/partnership-documentation/nl/guides/04-list-restaurants#rechten-scopes)).
+- **Module**: een functie die het restaurant kan uitschakelen, zoals `RESERVATIONS`. Een uitgeschakelde module geeft `403 MODULE_DISABLED` (zie [Restaurantmodules](/partnership-documentation/nl/guides/04-list-restaurants#restaurantmodules)).
+- **Stage**: de testomgeving. Elke integratie gaat erdoor vóór productie (zie [Omgevingen](/partnership-documentation/nl/guides/01-api-communication#omgevingen)).
+
+## Restaurant
+
+- **Zone**: een ruimte van het restaurant, zoals het terras of een zaal. U kunt in een publieke zone reserveren met `zone_id` (zie [Zones en tafels](/partnership-documentation/nl/guides/04-list-restaurants#zones-en-tafels)).
+- **Tafel**: een tafel van een zone, met haar aantal plaatsen (`seats`). Barestho wijst de tafels van een reservering automatisch toe.
+- **Shift** (`shifts`): een periode waarin het restaurant reserveringen aanneemt, zoals de middag of de avond. Hij legt de uren vast, het interval tussen twee reserveerbare tijden, de groepsgroottes en de limieten. De beschikbaarheden komen uit de shifts (zie [Shifts](/partnership-documentation/nl/guides/07-configure-the-restaurant#shifts)).
+  - **Wekelijkse shift** (`WEEKLY`): herhaalt zich elke week op dezelfde dag.
+  - **Uitzondering** (`EXCEPTION`): vervangt een wekelijkse shift op één datum, met andere uren of limieten, of sluit hem.
+  - **Speciale opening** (`SPECIAL_OPENING`): opent het restaurant op één datum, zonder een wekelijkse shift te vervangen.
+- **Reserveringslimiet**: het maximumaantal gasten over een shift, of per reserveerbare tijd. Eenmaal bereikt, neemt die shift of tijd geen reserveringen meer aan (`limit_reached`).
+- **Reserveringstermijn**: reserveringen sluiten zoveel tijd voor het tijdstip, bijvoorbeeld 2 uur (`reservation_before_duration`).
+- **Openingsuren** (`opening-hours`): de uren die de gasten in de reserveringswidget zien. Ze veranderen de beschikbaarheden niet (zie [Openingsuren](/partnership-documentation/nl/guides/07-configure-the-restaurant#openingsuren)).
+- **Sluitingsdag** (`closed-days`): een uitzonderlijke sluiting, zoals vakantie. Op die dag kan geen nieuwe reservering gemaakt worden (zie [Sluitingsdagen](/partnership-documentation/nl/guides/07-configure-the-restaurant#sluitingsdagen)).
+- **Speciale optie** (`special-options`): een keuze die de gast maakt bij het reserveren, zoals een allergie of een gelegenheid. Opties zijn gegroepeerd in **categorieën** (zie [Speciale opties](/partnership-documentation/nl/guides/07-configure-the-restaurant#speciale-opties)).
+
+## Beschikbaarheden
+
+- **Groepsgrootte** (`party_size`): het aantal gasten van een reservering, volwassenen en kinderen.
+- **Beschikbaarheid**: de vrije capaciteit van het restaurant, per datum, shift, zone en groepsgrootte (zie [Beschikbaarheden lezen](/partnership-documentation/nl/guides/06-read-availabilities)).
+- **Reserveerbaar tijdslot**: een starttijd die nu reserveerbaar is voor een groepsgrootte. Barestho past alle regels voor u toe (zie [Reserveerbare tijdsloten](/partnership-documentation/nl/guides/06-read-availabilities#reserveerbare-tijdsloten)).
+- **Voorafbetaling**: sommige tijdsloten vragen een betaling bij het reserveren. De API ondersteunt dat nog niet: deze tijdsloten worden niet getoond, en er een reserveren geeft `400 PAYMENT_REQUIRED`.
+
+## Reserveringen
+
+- **Kanaal** (`source`): waar een reservering vandaan komt: Barestho-formulier, Google, een partner… Uw reserveringen hebben `source: "BARESTHO_PARTNER"`.
+- **Eigen reserveringen**: de reserveringen die uw partneraccount aanmaakte. `reservations:write_own` beheert ze; de andere vragen `reservations:manage` (zie [Toegangsbereik](/partnership-documentation/nl/guides/05-manage-reservations#toegangsbereik)).
+- **Status**: `confirmed`, `cancelled`, `arrived` of `no_show`. Barestho stelt ze in; u wijzigt ze met `action` (zie [Annuleren of de status wijzigen](/partnership-documentation/nl/guides/05-manage-reservations#annuleren-of-de-status-wijzigen)).
+- **Reservering in afwachting**: een reservering die het restaurant nog niet bevestigd heeft. Een boekingskanaal kan zijn eigen reserveringen niet bevestigen: het restaurant doet dat.
+- **No-show**: een gast die niet kwam opdagen. Het restaurant, of een partner met `reservations:manage`, markeert de reservering zo.
+- **Annuleringstermijn**: daarna kan een boekingskanaal niet meer annuleren. De gast moet het restaurant contacteren (zie [Annuleringstermijn](/partnership-documentation/nl/guides/05-manage-reservations#annuleringstermijn)).
+
+## Betrouwbaarheid en webhooks
+
+- **Idempotentiesleutel** (`Idempotency-Key`): een unieke waarde die u meestuurt om een request opnieuw te proberen zonder hem twee keer uit te voeren (zie [Veilig opnieuw proberen](/partnership-documentation/nl/guides/05-manage-reservations#veilig-opnieuw-proberen)).
+- **Webhook**: uw HTTPS-URL, waar Barestho de events van de restaurants naartoe stuurt (zie [Webhooks aanmaken](/partnership-documentation/nl/guides/02-creating-webhooks)).
+- **Event**: wat er met een reservering gebeurde, zoals `RESERVATION_CREATED` (zie [Webhookevents](/partnership-documentation/nl/guides/05-manage-reservations#webhookevents)).
+- **Handtekening**: het bewijs dat een webhookrequest van Barestho komt, gemaakt met het `auth_token` van de webhook (zie [Handtekeningverificatie](/partnership-documentation/nl/guides/02-creating-webhooks#handtekeningverificatie)).
+- **Request-limiet**: het maximumaantal requests per minuut. Daarboven geeft de API `429 RATE_LIMITED` (zie [Request-limiet](/partnership-documentation/nl/guides/01-api-communication#request-limiet)).
+- **Request-ID** (`request_id`): de identificatie van een request, in elk antwoord. Vermeld het als u contact opneemt met support (zie [Fouten](/partnership-documentation/nl/guides/01-api-communication#fouten)).

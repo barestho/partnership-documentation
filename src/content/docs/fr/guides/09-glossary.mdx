@@ -1,0 +1,55 @@
+---
+title: 📖 Lexique
+description: Les termes Barestho utilisés dans l'API et dans cette documentation.
+---
+
+Les termes Barestho utilisés dans l'API et dans cette documentation, groupés par thème. Le nom utilisé dans l'API est indiqué en code.
+
+## Partenaire et accès
+
+- **Partenaire** : l'entreprise ou l'outil qui utilise l'API pour le compte de restaurants. Il est identifié par son UUID (voir [Authentification](/partnership-documentation/fr/guides/01-api-communication#authentification)).
+- **Partenaire client** (`CLIENT`) : l'outil propre à un restaurant, comme sa caisse (POS), mis en place par l'équipe Barestho. Il peut choisir les tables d'une réservation, et le délai d'annulation ne s'applique pas à lui.
+- **Accès au restaurant** : l'accord du gérant du restaurant, donné dans le back-office Barestho. Sans lui, le restaurant n'est pas utilisable via l'API (voir [Prérequis](/partnership-documentation/fr/guides/04-list-restaurants#prérequis)).
+- **Clé API** : le token de vos identifiants, en lecture seule ou en lecture et écriture. Elle peut expirer, et vous pouvez en avoir plusieurs (voir [Gérer vos clés API](/partnership-documentation/fr/guides/03-best-practices#gérer-vos-clés-api)).
+- **Scope** : une permission, comme `reservations:manage`. Une clé utilise seulement les scopes que possèdent à la fois votre compte partenaire et la clé elle-même (voir [Permissions (scopes)](/partnership-documentation/fr/guides/04-list-restaurants#permissions-scopes)).
+- **Module** : une fonctionnalité que le restaurant peut désactiver, comme `RESERVATIONS`. Un module désactivé renvoie `403 MODULE_DISABLED` (voir [Modules du restaurant](/partnership-documentation/fr/guides/04-list-restaurants#modules-du-restaurant)).
+- **Stage** : l'environnement de test. Toute intégration passe par lui avant la production (voir [Environnements](/partnership-documentation/fr/guides/01-api-communication#environnements)).
+
+## Restaurant
+
+- **Zone** : un espace du restaurant, comme la terrasse ou une salle. Vous pouvez réserver dans une zone publique avec `zone_id` (voir [Zones et tables](/partnership-documentation/fr/guides/04-list-restaurants#zones-et-tables)).
+- **Table** : une table d'une zone, avec son nombre de places (`seats`). Barestho attribue automatiquement les tables d'une réservation.
+- **Shift** (`shifts`) : une période pendant laquelle le restaurant prend des réservations, comme le midi ou le soir. Il fixe les horaires, l'intervalle entre deux heures réservables, les tailles de groupe et les limites. Les disponibilités viennent des shifts (voir [Shifts](/partnership-documentation/fr/guides/07-configure-the-restaurant#shifts)).
+  - **Shift hebdomadaire** (`WEEKLY`) : se répète chaque semaine le même jour.
+  - **Exception** (`EXCEPTION`) : remplace un shift hebdomadaire à une date, avec d'autres horaires ou d'autres limites, ou le ferme.
+  - **Ouverture spéciale** (`SPECIAL_OPENING`) : ouvre le restaurant à une date, sans remplacer de shift hebdomadaire.
+- **Limite de réservation** : le nombre maximum de clients sur un shift, ou par heure réservable. Une fois atteinte, ce shift ou cette heure ne prend plus de réservation (`limit_reached`).
+- **Délai de réservation** : les réservations ferment ce temps avant l'heure, par exemple 2 heures (`reservation_before_duration`).
+- **Horaires d'ouverture** (`opening-hours`) : les horaires montrés aux clients dans le widget de réservation. Ils ne modifient pas les disponibilités (voir [Horaires d'ouverture](/partnership-documentation/fr/guides/07-configure-the-restaurant#horaires-douverture)).
+- **Jour de fermeture** (`closed-days`) : une fermeture exceptionnelle, comme des congés. Aucune nouvelle réservation n'est possible ce jour-là (voir [Jours de fermeture](/partnership-documentation/fr/guides/07-configure-the-restaurant#jours-de-fermeture)).
+- **Option spéciale** (`special-options`) : un choix fait par le client à la réservation, comme une allergie ou une occasion. Les options sont groupées en **catégories** (voir [Options spéciales](/partnership-documentation/fr/guides/07-configure-the-restaurant#options-spéciales)).
+
+## Disponibilités
+
+- **Taille de groupe** (`party_size`) : le nombre de clients d'une réservation, adultes et enfants.
+- **Disponibilité** : la capacité libre du restaurant, par date, shift, zone et taille de groupe (voir [Lire les disponibilités](/partnership-documentation/fr/guides/06-read-availabilities)).
+- **Créneau réservable** : une heure de début réservable maintenant pour une taille de groupe. Barestho applique toutes les règles pour vous (voir [Créneaux réservables](/partnership-documentation/fr/guides/06-read-availabilities#créneaux-réservables)).
+- **Prépaiement** : certains créneaux demandent un paiement à la réservation. L'API ne le gère pas encore : ces créneaux ne sont pas listés, et en réserver un renvoie `400 PAYMENT_REQUIRED`.
+
+## Réservations
+
+- **Canal** (`source`) : l'origine d'une réservation : formulaire Barestho, Google, un partenaire… Vos réservations ont `source: "BARESTHO_PARTNER"`.
+- **Vos réservations** : les réservations créées par votre compte partenaire. `reservations:write_own` les gère ; les autres demandent `reservations:manage` (voir [Portée de l'accès](/partnership-documentation/fr/guides/05-manage-reservations#portée-de-laccès)).
+- **Statut** : `confirmed`, `cancelled`, `arrived` ou `no_show`. Barestho les fixe ; vous les changez avec `action` (voir [Annuler ou changer le statut](/partnership-documentation/fr/guides/05-manage-reservations#annuler-ou-changer-le-statut)).
+- **Réservation en attente** : une réservation que le restaurant n'a pas encore confirmée. Un canal de réservation ne peut pas confirmer ses propres réservations : c'est le restaurant qui le fait.
+- **No-show** : un client qui n'est pas venu. Le restaurant, ou un partenaire avec `reservations:manage`, marque la réservation comme telle.
+- **Délai d'annulation** : passé ce délai, un canal de réservation ne peut plus annuler. Le client doit contacter le restaurant (voir [Délai d'annulation](/partnership-documentation/fr/guides/05-manage-reservations#délai-dannulation)).
+
+## Fiabilité et webhooks
+
+- **Clé d'idempotence** (`Idempotency-Key`) : une valeur unique que vous envoyez pour réessayer une requête sans l'exécuter deux fois (voir [Réessayer sans risque](/partnership-documentation/fr/guides/05-manage-reservations#réessayer-sans-risque)).
+- **Webhook** : votre URL HTTPS, où Barestho envoie les événements des restaurants (voir [Créer des webhooks](/partnership-documentation/fr/guides/02-creating-webhooks)).
+- **Événement** : ce qui est arrivé à une réservation, comme `RESERVATION_CREATED` (voir [Événements de webhook](/partnership-documentation/fr/guides/05-manage-reservations#événements-de-webhook)).
+- **Signature** : la preuve qu'une requête de webhook vient de Barestho, faite avec l'`auth_token` du webhook (voir [Vérification de la signature](/partnership-documentation/fr/guides/02-creating-webhooks#vérification-de-la-signature)).
+- **Limite de requêtes** : le nombre maximum de requêtes par minute. Au-delà, l'API renvoie `429 RATE_LIMITED` (voir [Limite de requêtes](/partnership-documentation/fr/guides/01-api-communication#limite-de-requêtes)).
+- **ID de requête** (`request_id`) : l'identifiant d'une requête, dans chaque réponse. Donnez-le quand vous contactez le support (voir [Erreurs](/partnership-documentation/fr/guides/01-api-communication#erreurs)).
