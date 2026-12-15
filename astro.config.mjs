@@ -10,7 +10,7 @@ export default defineConfig({
 	base: '/partnership-documentation',
 	integrations: [
 		starlight({
-			favicon: './public/favicon.ico',
+			favicon: '/favicon.ico',
 			title: {
 				en: 'Barestho Partnership',
 				fr: 'Partenariat Barestho',
